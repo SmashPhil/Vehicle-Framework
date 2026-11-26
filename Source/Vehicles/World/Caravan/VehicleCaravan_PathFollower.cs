@@ -96,7 +96,6 @@ public sealed class VehicleCaravan_PathFollower : IExposable
   public bool StartPath(PlanetTile destTile, CaravanArrivalAction arrivalAction,
     bool repathImmediately = false, bool resetPauseStatus = true)
   {
-    caravan.EnsureWorldGridInitialized();
     caravan.autoJoinable = false;
     if (resetPauseStatus)
     {

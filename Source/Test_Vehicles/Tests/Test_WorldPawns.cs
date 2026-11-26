@@ -9,7 +9,7 @@ using Verse;
 namespace Vehicles.Tests;
 
 [TestFixture(TestType.Playing)]
-[TestCategory(TestCategoryNames.WorldPawnGC)]
+[TestCategory(TestCategoryNames.WorldPawnGc)]
 [TestDescription("Vehicle is handled correctly with world pawn list.")]
 internal sealed class Test_WorldPawns
 {

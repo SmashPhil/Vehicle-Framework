@@ -15,10 +15,8 @@ public class WorldGridOwners : GridOwnerList<WorldGridOwners.PathConfig>
 
   protected override bool CanTransferOwnershipTo(VehicleDef vehicleDef)
   {
-    //WorldVehiclePathGrid.PathGrid pathGrid =
-    //  WorldVehiclePathGrid.Instance.pathGrids[vehicleDef.DefIndex];
-    //return pathGrid.Enabled;
-    throw new NotSupportedException();
+    // WorldVehiclePathGrid does not calculate lazily, so there's no need for ownership transfer
+    return false;
   }
 
   // Accessed from Init, already locked for the duration of owner generation
@@ -43,6 +41,7 @@ public class WorldGridOwners : GridOwnerList<WorldGridOwners.PathConfig>
     private readonly VehicleDef vehicleDef;
 
     private readonly DefaultImpassable defaultWorldImpassable;
+    private readonly SimpleDictionary<RoadDef, float> customRoadCosts;
     private readonly SimpleDictionary<BiomeDef, float> customBiomeCosts;
     private readonly SimpleDictionary<Hilliness, float> customHillinessCosts;
     private readonly SimpleDictionary<RiverDef, float> customRiverCosts;
@@ -50,11 +49,13 @@ public class WorldGridOwners : GridOwnerList<WorldGridOwners.PathConfig>
     internal PathConfig(VehicleDef vehicleDef)
     {
       const DefaultImpassable BitMaskWorld =
-        DefaultImpassable.Biomes | DefaultImpassable.Rivers | DefaultImpassable.Hilliness;
+        DefaultImpassable.Biomes | DefaultImpassable.Rivers |
+        DefaultImpassable.Hilliness | DefaultImpassable.Roads;
 
       this.vehicleDef = vehicleDef;
 
       defaultWorldImpassable = vehicleDef.properties.defaultImpassable & BitMaskWorld;
+      customRoadCosts = vehicleDef.properties.customRoadCosts;
       customBiomeCosts = vehicleDef.properties.customBiomeCosts;
       customHillinessCosts = vehicleDef.properties.customHillinessCosts;
       customRiverCosts = vehicleDef.properties.customRiverCosts;
@@ -70,41 +71,45 @@ public class WorldGridOwners : GridOwnerList<WorldGridOwners.PathConfig>
 
       if (defaultWorldImpassable != pathConfig.defaultWorldImpassable)
         return false;
+      if ((defaultWorldImpassable & DefaultImpassable.Roads) != 0 &&
+        !MatchingRoads(customRoadCosts, pathConfig.customRoadCosts))
+        return false;
       if (!MatchingValues(customBiomeCosts, pathConfig.customBiomeCosts))
         return false;
       if (!MatchingValues(customHillinessCosts, pathConfig.customHillinessCosts))
         return false;
       if (!MatchingValues(customRiverCosts, pathConfig.customRiverCosts))
         return false;
-      return true;
+      return EffectiveWinterCost(vehicleDef).Equals(EffectiveWinterCost(pathConfig.vehicleDef));
 
       static bool MatchingValues<T>(SimpleDictionary<T, float> lhs, SimpleDictionary<T, float> rhs)
       {
-        // NOTE - We must check both dictionary configurations to avoid missed cases resulting from
-        // 1 dictionary containing all the keys of the other plus more.
-
+        if (lhs.Count != rhs.Count)
+          return false;
         foreach ((T key, float cost) in lhs)
         {
-          if (!rhs.TryGetValue(key, out float otherCost) ||
-            Mathf.Approximately(cost, WorldVehiclePathGrid.ImpassableMovementDifficulty) ==
-            Mathf.Approximately(otherCost, WorldVehiclePathGrid.ImpassableMovementDifficulty))
-          {
+          if (!rhs.TryGetValue(key, out float otherCost) || !cost.Equals(otherCost))
             return false;
-          }
         }
-
-        foreach ((T key, float cost) in rhs)
-        {
-          if (!lhs.TryGetValue(key, out float otherCost) ||
-            Mathf.Approximately(cost, WorldVehiclePathGrid.ImpassableMovementDifficulty) ==
-            Mathf.Approximately(otherCost, WorldVehiclePathGrid.ImpassableMovementDifficulty))
-          {
-            return false;
-          }
-        }
-
         return true;
       }
+
+      static bool MatchingRoads(SimpleDictionary<RoadDef, float> lhs,
+        SimpleDictionary<RoadDef, float> rhs)
+      {
+        if (lhs.Count != rhs.Count)
+          return false;
+        foreach (RoadDef roadDef in lhs.Keys)
+        {
+          if (!rhs.ContainsKey(roadDef))
+            return false;
+        }
+        return true;
+      }
+
+      static float EffectiveWinterCost(VehicleDef vehicleDef) =>
+        SettingsCache.TryGetValue(vehicleDef, typeof(VehicleProperties),
+          nameof(VehicleProperties.winterCost), vehicleDef.properties.winterCost);
     }
   }
 }

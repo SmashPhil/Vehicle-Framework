@@ -13,7 +13,7 @@ namespace Vehicles.Tests;
 [TestCategory(
   TestCategoryNames.TickBehavior,
   TestCategoryNames.WorldObject,
-  TestCategoryNames.WorldPawnGC,
+  TestCategoryNames.WorldPawnGc,
   TestCategoryNames.Caravaning
 )]
 internal sealed class Test_AerialVehicle

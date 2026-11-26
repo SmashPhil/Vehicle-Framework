@@ -1,5 +1,5 @@
-﻿using System.Collections.Generic;
-using System.Threading;
+﻿using System;
+using System.Collections.Generic;
 using JetBrains.Annotations;
 using RimWorld.Planet;
 using SmashTools;
@@ -139,33 +139,28 @@ public static class Ext_Caravan
 		}
 	}
 
-	/// <summary>
-	/// Ensures the world vehicle path grid for the given <see cref="VehicleDef"/> is initialized on the global map,
-	/// recalculating path costs if necessary.
-	/// </summary>
-	/// <param name="vehicleDef">
-	/// The vehicle def whose world grid should be initialized.
-	/// </param>
+  /// <summary>
+  /// Ensures the world vehicle path grid for the given <see cref="VehicleDef"/> is initialized on the global map,
+  /// recalculating path costs if necessary.
+  /// </summary>
+  /// <param name="vehicleDef">
+  /// The vehicle def whose world grid should be initialized.
+  /// </param>
+  [Obsolete("PathGrids are always initialized and enabled.")]
 	public static void EnsureWorldGridInitialized(this VehicleDef vehicleDef)
 	{
-		WorldVehiclePathGrid pathGrid = Find.World.GetComponent<WorldVehiclePathGrid>();
-		if (!pathGrid[vehicleDef].Enabled)
-			pathGrid.RecalculateAllPerceivedPathCostsFor(vehicleDef, CancellationToken.None);
 	}
 
-	/// <summary>
-	/// Ensures that world vehicle path grids are initialized for all vehicle defs in the specified
-	/// <see cref="VehicleCaravan"/>, recalculating path costs if necessary.
-	/// </summary>
-	/// <param name="caravan">
-	/// The vehicle caravan whose vehicle defs should have their world path grids initialized.
-	/// </param>
-	public static void EnsureWorldGridInitialized(this VehicleCaravan caravan)
+  /// <summary>
+  /// Ensures that world vehicle path grids are initialized for all vehicle defs in the specified
+  /// <see cref="VehicleCaravan"/>, recalculating path costs if necessary.
+  /// </summary>
+  /// <param name="caravan">
+  /// The vehicle caravan whose vehicle defs should have their world path grids initialized.
+  /// </param>
+  [Obsolete("PathGrids are always initialized and enabled.")]
+  public static void EnsureWorldGridInitialized(this VehicleCaravan caravan)
 	{
-		foreach (VehiclePawn vehicle in caravan.VehiclesListForReading)
-		{
-			vehicle.VehicleDef.EnsureWorldGridInitialized();
-		}
 	}
 
 	/// <summary>

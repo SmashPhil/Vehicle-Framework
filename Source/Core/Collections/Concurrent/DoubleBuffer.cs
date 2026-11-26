@@ -18,6 +18,11 @@ public sealed class DoubleBuffer<T> : IDisposable
   }
 
   /// <summary>
+  /// Objects in buffer have been disposed.
+  /// </summary>
+  public bool Disposed { get; private set; }
+
+  /// <summary>
   /// Get current read target without swapping
   /// </summary>
   public T Read => front ? a : b;
@@ -25,10 +30,23 @@ public sealed class DoubleBuffer<T> : IDisposable
   /// <summary>
   /// Get the current write target without swapping
   /// </summary>
-  public T Write => !front ? a : b;
+  public ref T Write
+  {
+    get
+    {
+      if (front)
+        return ref b;
+
+      return ref a;
+    }
+  }
 
   public void Dispose()
   {
+    if (Disposed)
+      return;
+
+    Disposed = true;
     (a as IDisposable)?.Dispose();
     (b as IDisposable)?.Dispose();
   }

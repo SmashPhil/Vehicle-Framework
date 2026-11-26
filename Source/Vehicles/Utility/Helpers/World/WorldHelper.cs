@@ -44,7 +44,18 @@ public static class WorldHelper
   /// <param name="list"></param>
   public static SurfaceTile.RiverLink BiggestRiverOnTile(List<SurfaceTile.RiverLink> list)
   {
-    return list.MaxBy(riverlink => ModSettingsHelper.RiverSizeWithMultiplier(riverlink.river));
+    float score = -1;
+    SurfaceTile.RiverLink highest = default;
+    foreach (SurfaceTile.RiverLink riverLink in list)
+    {
+      float current = ModSettingsHelper.RiverSizeWithMultiplier(riverLink.river);
+      if (current > score)
+      {
+        highest = riverLink;
+        score = current;
+      }
+    }
+    return highest;
   }
 
   /// <summary>

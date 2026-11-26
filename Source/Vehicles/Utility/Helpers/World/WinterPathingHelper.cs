@@ -18,8 +18,8 @@ public static class WinterPathingHelper
     SeasonUtility.GetSeason(GenDate.YearPercent(ticks, vector.x), vector.y, out _, out _, out _,
       out float winter, out _, out float permaWinter);
     float totalWinter = winter + permaWinter;
-    totalWinter *= Mathf.InverseLerp(MaxTempForWinterOffset, 0f,
-      GenTemperature.GetTemperatureFromSeasonAtTile(ticks, tile));
+    float temp = GenTemperature.GetTemperatureFromSeasonAtTile(ticks, tile);
+    totalWinter *= Mathf.InverseLerp(MaxTempForWinterOffset, 0f, temp);
     return totalWinter;
   }
 

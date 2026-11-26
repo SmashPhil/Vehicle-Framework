@@ -16,7 +16,7 @@ namespace Vehicles.Tests;
 [TestFixture(TestType.Playing)]
 [TestCategory(
   TestCategoryNames.WorldObject,
-  TestCategoryNames.WorldPawnGC,
+  TestCategoryNames.WorldPawnGc,
   TestCategoryNames.Caravaning
 )]
 [TestDescription(

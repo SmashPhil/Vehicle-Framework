@@ -4,10 +4,11 @@ internal static class TestCategoryNames
 {
   // World
   public const string WorldObject = "WorldObject";
-  public const string WorldPawnGC = "WorldPawnGC";
+  public const string WorldPawnGc = "WorldPawnGC";
   public const string Caravaning = "Caravaning";
 
   public const string MapGeneration = "MapGeneration";
+  public const string WorldGeneration = "WorldGeneration";
 
   // Vehicle
   public const string VehiclePawn = "VehiclePawn";

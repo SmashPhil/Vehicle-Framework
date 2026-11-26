@@ -21,6 +21,8 @@ public readonly struct ListSnapshot<T> : IDisposable, IEnumerable<T>
     items.AddRange(listToCopy);
   }
 
+  public bool IsNull => items is null;
+
   public int Count => items.Count;
 
   void IDisposable.Dispose()
