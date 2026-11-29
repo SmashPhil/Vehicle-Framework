@@ -114,7 +114,13 @@ namespace Vehicles
 			bool forceDraw = false)
 		{
 			foreach (Pawn pawn in thingOwner)
-			{
+      {
+        // EnsureInitialized is skipped when IParallelRenderer is not dirty, which causes errors
+        // if ParallelPreDraw runs while the pawn's renderTree is unresolved.
+        // Skip here so vanilla handles initialization and pre-rendering during the Draw phase instead.
+        if (phase is DrawPhase.ParallelPreDraw && pawn.Drawer.renderer.renderTree is not { Resolved: true })
+          continue;
+
 				Rot4 rotOverride = role.PawnRenderer.RotFor(transformData.orientation);
 				Vector3 offset = role.PawnRenderer.DrawOffsetFor(transformData.orientation).RotatedBy(transformData.rotation);
 				pawn.Drawer.renderer.DynamicDrawPhaseAt(phase, transformData.position + offset,
