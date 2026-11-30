@@ -68,7 +68,7 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
   private int waitTicks;
 
   private Rot8 endRot = Rot8.Invalid;
-  private PathSettings.GridSetting pathSearch;
+  public PathSettings.GridSetting pathSearch {get; private set;}
   private PathingStatus status;
 
   private Queue<PathOrderData> pathQueue = [];
@@ -430,6 +430,11 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
   {
     StopDead();
     ResetToCurrentPosition();
+  }
+
+  public void Wait(int ticks)
+  {
+    waitTicks = Mathf.Max(waitTicks, ticks);
   }
 
   public void ResetToCurrentPosition()
@@ -1066,7 +1071,7 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
     promise?.Dispose();
   }
 
-  private static EntityRect EntityRectAt(VehiclePawn vehicle, IntVec3 position, Rot8 rot)
+  public static EntityRect EntityRectAt(VehiclePawn vehicle, IntVec3 position, Rot8 rot)
   {
     IntVec2 size = vehicle.VehicleDef.Size;
     return new EntityRect(position.x, position.z, size.x, size.z, new Orientation(rot.AsInt));
