@@ -14,7 +14,7 @@ internal class Benchmark_RegionGridGeneration
 {
   private const int VehicleTestCount = 5;
 
-  [Prepare]
+  [OneTimePrepare]
   private static void RegionGridSetup(ref RegionGridContext context)
   {
     foreach (VehicleDef vehicleDef in context.vehicleDefs)
