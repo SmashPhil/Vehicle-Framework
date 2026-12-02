@@ -48,7 +48,7 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
 
   public readonly VehiclePawn vehicle;
 
-  private IPathFinder<PathSettings> pathFinder;
+  private IPathFinder<PathSettings, Path> pathFinder;
 
   // Stats during transition
   private AccelerationController controller;
@@ -73,7 +73,7 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
 
   private Queue<PathOrderData> pathQueue = [];
   public VehiclePath curPath;
-  private IPathPromise promise;
+  private IPathPromise<Path> promise;
 
   public VehiclePathFollower(VehiclePawn vehicle)
   {
@@ -883,7 +883,7 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
     promise = RequestPath(vehicle.Position, destination.Cell, vehicle.FullRotation);
   }
 
-  private IPathPromise RequestPath(IntVec3 start, IntVec3 end, Rot8 rot)
+  private IPathPromise<Path> RequestPath(IntVec3 start, IntVec3 end, Rot8 rot)
   {
     RequestStatus = PathRequestStatus.Calculating;
     return pathFinder.RequestPath(start.ToPathNode(), end.ToPathNode(),

@@ -15,7 +15,7 @@ namespace Vehicles;
 
 #pragma warning disable CS0612 // Type or member is obsolete
 
-public class VehiclePathReceipt : IPathPromise
+public class VehiclePathReceipt : IPathPromise<Path>
 {
   private const int MaxCancelWaitTime = 1000;
 
@@ -31,11 +31,11 @@ public class VehiclePathReceipt : IPathPromise
 
   internal Path Path { get; set; }
 
-  bool IPathPromise.IsCompleted => Task is { IsCompleted: true };
+  bool IPathPromise<Path>.IsCompleted => Task is { IsCompleted: true };
 
   public CancellationToken Token => cts.Token;
 
-  void IPathPromise.Cancel()
+  void IPathPromise<Path>.Cancel()
   {
     cts.Cancel();
     if (Task != null)
@@ -50,7 +50,7 @@ public class VehiclePathReceipt : IPathPromise
     action.ReturnToPool();
   }
 
-  Path IPathPromise.GetPath()
+  Path IPathPromise<Path>.GetPath()
   {
     return Path;
   }

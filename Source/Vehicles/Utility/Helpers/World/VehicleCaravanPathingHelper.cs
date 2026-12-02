@@ -18,9 +18,21 @@ public static class VehicleCaravanPathingHelper
   private static readonly List<TileEstimate> TmpTicksToArrive = [];
 
   private static int cacheTicks = -1;
-  private static VehicleCaravan cachedForCaravan;
+  private static System.WeakReference<VehicleCaravan> cachedForCaravan = new(null);
   private static int cachedForDest = -1;
   private static int cachedResult = -1;
+
+  private static bool IsCacheDirty(VehicleCaravan caravan)
+  {
+    if (!cachedForCaravan.TryGetTarget(out VehicleCaravan target))
+      return true;
+    if (caravan != target)
+      return true;
+    if (caravan.vehiclePather.Destination != cachedForDest)
+      return true;
+
+    return Find.TickManager.TicksGame - cacheTicks >= CacheDuration;
+  }
 
   /// <summary>
   /// Replaces <see cref="Caravan.NightResting"/> with patch hook in <seealso cref="Patch_CaravanHandling.NoRestForVehicles(Caravan, ref bool)"/>
@@ -79,12 +91,8 @@ public static class VehicleCaravanPathingHelper
 
   public static int EstimatedTicksToArrive([NotNull] VehicleCaravan caravan, bool allowCaching)
   {
-    if (allowCaching && caravan == cachedForCaravan &&
-      caravan.vehiclePather.Destination == cachedForDest &&
-      Find.TickManager.TicksGame - cacheTicks < CacheDuration)
-    {
+    if (allowCaching && !IsCacheDirty(caravan))
       return cachedResult;
-    }
 
     PlanetTile to = PlanetTile.Invalid;
     int result = 0;
@@ -99,7 +107,7 @@ public static class VehicleCaravanPathingHelper
     if (allowCaching)
     {
       cacheTicks = Find.TickManager.TicksGame;
-      cachedForCaravan = caravan;
+      cachedForCaravan.SetTarget(caravan);
       cachedForDest = to;
       cachedResult = result;
     }
@@ -157,7 +165,7 @@ public static class VehicleCaravanPathingHelper
         if (costToMove <= GenDate.TicksPerDay / 6)
         {
           result += costToMove;
-          outTicksToArrive.Add(new TileEstimate(to, result + costToMove));
+          outTicksToArrive.Add(new TileEstimate(to, result));
           return;
         }
       }

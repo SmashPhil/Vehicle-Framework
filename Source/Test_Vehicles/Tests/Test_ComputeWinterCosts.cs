@@ -47,7 +47,7 @@ internal sealed class Test_ComputeWinterCosts
       tile.temperature = seasonalTemperature - GenTemperature.OffsetFromSeasonCycle(TicksAbs, tile.tile);
       using NativeArray<float> winter = new([-1f], Allocator.TempJob);
 
-      new ComputeWinterCosts { ticksAbs = TicksAbs, winter = winter }.Run(arrayLength: 1);
+      new ComputeWinterCostsJob { ticksAbs = TicksAbs, winter = winter }.Run(arrayLength: 1);
 
       return winter[0];
     }

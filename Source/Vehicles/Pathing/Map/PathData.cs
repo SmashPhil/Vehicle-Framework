@@ -52,8 +52,7 @@ public sealed class PathDataContainer : IDisposable
     }
   }
 
-  // TODO - Decouple pathfinder from various region classes.
-  public void GenerateAllPathData(IPathGridCalculator calculator, [CanBeNull] IPathFinder<PathSettings> pathFinder = null)
+  public void GenerateAllPathData(IPathGridCalculator calculator, [CanBeNull] IPathFinder<PathSettings, Path> pathFinder = null)
   {
     // All vehicles need path data (even aerial vehicles for landing)
     foreach (VehicleDef vehicleDef in vehicleDefs)
@@ -63,7 +62,7 @@ public sealed class PathDataContainer : IDisposable
   }
 
   private PathData CreatePathData(IPathGridCalculator calculator, VehicleDef vehicleDef,
-    [CanBeNull] IPathFinder<PathSettings> pathFinder)
+    [CanBeNull] IPathFinder<PathSettings, Path> pathFinder)
   {
     PathData pathData;
     using (new ScopedRollback<VehicleDef>(ref buildingFor, vehicleDef))

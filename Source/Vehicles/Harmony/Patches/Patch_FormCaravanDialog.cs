@@ -435,21 +435,21 @@ internal class Patch_FormCaravanDialog : IPatchCategory
     using var cps = GetVehiclesToTransfer(__instance.transferables, out List<VehiclePawn> vehicles);
     if (___daysWorthOfFoodDirty && vehicles.Count > 0)
     {
-      float days;
-      float tillRot;
       ___daysWorthOfFoodDirty = false;
       IgnorePawnsInventoryMode inventoryMode =
-        (IgnorePawnsInventoryMode)IgnoreInventoryModeProp.Invoke(__instance, null);
+        (IgnorePawnsInventoryMode)IgnoreInventoryModeProp.Invoke(__instance, null)!;
 
+      float days;
+      float tillRot;
       if (___destinationTile.Valid)
       {
         using WorldPath path = Find.World.GetComponent<WorldVehiclePathfinder>()
          .FindPath(__instance.CurrentTile, ___destinationTile, vehicles);
         int ticksPerMove = VehicleCaravanTicksPerMoveUtility.GetTicksPerMove(new VehicleCaravanInfo(__instance));
         days = DaysWorthOfFoodCalculator.ApproxDaysWorthOfFood(__instance.transferables, __instance.CurrentTile,
-          inventoryMode, Faction.OfPlayer, path, nextTileCostLeft: 0f, ticksPerMove);
+          inventoryMode, Faction.OfPlayer, path is { Found: true } ? path : null, nextTileCostLeft: 0f, ticksPerMove);
         tillRot = DaysUntilRotCalculator.ApproxDaysUntilRot(__instance.transferables, __instance.CurrentTile,
-          inventoryMode, path, nextTileCostLeft: 0f, ticksPerMove);
+          inventoryMode, path is { Found: true } ? path : null, nextTileCostLeft: 0f, ticksPerMove);
       }
       else
       {
@@ -479,11 +479,18 @@ internal class Patch_FormCaravanDialog : IPatchCategory
       ___ticksToArriveDirty = false;
       using WorldPath path = Find.World.GetComponent<WorldVehiclePathfinder>()
        .FindPath(__instance.CurrentTile, ___destinationTile, vehicles);
-      VehicleCaravanInfo caravanInfo = new(__instance);
-      int ticksPerMove = VehicleCaravanTicksPerMoveUtility.GetTicksPerMove(caravanInfo);
-      ___cachedTicksToArrive = VehicleCaravanPathingHelper.EstimatedTicksToArrive(
-        caravanInfo.vehiclesAndDismountedPawns.UniqueVehicleDefsInList(), __instance.CurrentTile, ___destinationTile,
-        path, nextTileCostLeft: 0, caravanTicksPerMove: ticksPerMove, Find.TickManager.TicksAbs);
+      if (path is { Found: true })
+      {
+        VehicleCaravanInfo caravanInfo = new(__instance);
+        int ticksPerMove = VehicleCaravanTicksPerMoveUtility.GetTicksPerMove(caravanInfo);
+        ___cachedTicksToArrive = VehicleCaravanPathingHelper.EstimatedTicksToArrive(
+          caravanInfo.vehiclesAndDismountedPawns.UniqueVehicleDefsInList(), __instance.CurrentTile, ___destinationTile,
+          path, nextTileCostLeft: 0, caravanTicksPerMove: ticksPerMove, Find.TickManager.TicksAbs);
+      }
+      else
+      {
+        ___cachedTicksToArrive = 0;
+      }
       return false;
     }
     return true;

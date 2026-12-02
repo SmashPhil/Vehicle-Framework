@@ -16,7 +16,7 @@ internal struct TileData()
   public List<RoadLink> roads = new(capacity: 6);
 }
 
-internal struct SnapshotWorldGrid : IJobFor
+internal struct SnapshotWorldGridJob : IJobFor
 {
   public required SurfaceLayer layer;
   public required TileData[] tiles;

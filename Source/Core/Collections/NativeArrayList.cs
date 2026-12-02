@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using CoreLib.Jobs;
 using JetBrains.Annotations;
 using Unity.Collections;
 using Unity.Collections.LowLevel.Unsafe;
@@ -25,7 +26,6 @@ public unsafe struct NativeArrayList<T> : INativeDisposable where T : unmanaged
 {
   private NativeArray<BufferItem> m_Buffer;
   private Allocator m_AllocatorLabel;
-  private readonly int m_Length;
 
 #if ENABLE_UNITY_COLLECTIONS_CHECKS
     private AtomicSafetyHandle m_Safety;
@@ -52,7 +52,7 @@ public unsafe struct NativeArrayList<T> : INativeDisposable where T : unmanaged
 
     m_AllocatorLabel = allocator;
     m_Buffer = new NativeArray<BufferItem>(size, allocator);
-    m_Length = arrayLength;
+    Length = arrayLength;
     Size = size;
 
 #if ENABLE_UNITY_COLLECTIONS_CHECKS
@@ -64,6 +64,11 @@ public unsafe struct NativeArrayList<T> : INativeDisposable where T : unmanaged
   /// Number of source array pointers stored in the buffer.
   /// </summary>
   public int Size { get; }
+
+  /// <summary>
+  /// Length of source array pointers in the buffer.
+  /// </summary>
+  public int Length { get; }
 
   /// <summary>
   /// Container has allocated its pointer buffer.
@@ -175,9 +180,16 @@ public unsafe struct NativeArrayList<T> : INativeDisposable where T : unmanaged
       DisposeSentinel.Dispose(ref m_Safety, ref m_DisposeSentinel);
 #endif
 
-    JobHandle handle = m_Buffer.Dispose(inputDeps);
+    JobHandle handle = inputDeps;
+    if (m_AllocatorLabel > Allocator.None)
+    {
+      handle = new NativeArrayDisposeJob<BufferItem>
+      {
+        data = m_Buffer
+      }.Schedule(inputDeps);
+      m_AllocatorLabel = Allocator.Invalid;
+    }
     m_Buffer = default;
-    m_AllocatorLabel = Allocator.Invalid;
     return handle;
   }
 
@@ -207,7 +219,7 @@ public unsafe struct NativeArrayList<T> : INativeDisposable where T : unmanaged
     for (int i = 0; i < arrays.Length; i++)
     {
       NativeArray<T>.ReadOnly array = arrays[i];
-      if (array.Length != list.m_Length)
+      if (array.Length != list.Length)
       {
         list.Dispose();
         throw new ArgumentException("All arrays must be of uniform length");

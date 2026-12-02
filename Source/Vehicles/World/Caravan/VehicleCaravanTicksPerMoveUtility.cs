@@ -8,7 +8,6 @@ using RimWorld;
 using RimWorld.Planet;
 using SmashTools.Performance;
 using UnityEngine;
-using UnityEngine.Assertions;
 using Verse;
 
 namespace Vehicles.World;
@@ -21,7 +20,7 @@ public static class VehicleCaravanTicksPerMoveUtility
   private const float CellToTilesConversionRatio = 340f;
   private const float MoveSpeedFactorAtZeroMass = 2f;
 
-  public const int DefaultTicksPerMove = 3300;
+  public const int DefaultTicksPerMove = CaravanTicksPerMoveUtility.DefaultTicksPerMove;
 
   private static readonly StringBuilder VehicleTicksExplanation = new();
 
@@ -69,7 +68,7 @@ public static class VehicleCaravanTicksPerMoveUtility
       {
         AppendUsingDefaultTicksPerMoveInfo(explanation);
       }
-      return DefaultTicksPerMove;
+      return CaravanTicksPerMoveUtility.DefaultTicksPerMove;
     }
     return GetTicksPerMove(new VehicleCaravanInfo(caravan), explanation);
   }
@@ -91,7 +90,7 @@ public static class VehicleCaravanTicksPerMoveUtility
       {
         AppendUsingDefaultTicksPerMoveInfo(explanation);
       }
-      return DefaultTicksPerMove;
+      return CaravanTicksPerMoveUtility.DefaultTicksPerMove;
     }
 
     CaravanSummary summary = GetTicksPerMoveSummary(pawns, massUsage, massCapacity);
@@ -191,7 +190,7 @@ public static class VehicleCaravanTicksPerMoveUtility
 
   private static void AppendUsingDefaultTicksPerMoveInfo(StringBuilder explanation)
   {
-    const float DefaultTilesPerDay = (float)GenDate.TicksPerDay / DefaultTicksPerMove;
+    const float DefaultTilesPerDay = (float)GenDate.TicksPerDay / CaravanTicksPerMoveUtility.DefaultTicksPerMove;
 
     explanation.Append($"{"CaravanMovementSpeedFull".Translate()}:");
     explanation.AppendLine();

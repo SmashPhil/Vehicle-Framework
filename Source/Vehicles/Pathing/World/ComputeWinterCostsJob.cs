@@ -3,7 +3,7 @@ using Unity.Jobs;
 
 namespace Vehicles.World;
 
-internal struct ComputeWinterCosts : IJobFor
+internal struct ComputeWinterCostsJob : IJobFor
 {
   public required int ticksAbs;
   public required NativeArray<float> winter;

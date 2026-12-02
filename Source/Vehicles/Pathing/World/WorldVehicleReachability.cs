@@ -83,11 +83,17 @@ public sealed class WorldVehicleReachability : IDisposable
   }
 
   /// <summary>
+  /// All <paramref name="vehicles"/> can reach <paramref name="destTile"/> from <paramref name="startTile"/>
+  /// </summary>
+  public bool CanReach(List<VehiclePawn> vehicles, PlanetTile startTile, PlanetTile destTile)
+  {
+    List<VehicleDef> vehicleDefs = vehicles.UniqueVehicleDefs().ToList();
+    return vehicleDefs.All(v => CanReach(v, startTile, destTile));
+  }
+
+  /// <summary>
   /// <paramref name="vehicleDef"/> can reach <paramref name="destTile"/> from <paramref name="startTile"/>
   /// </summary>
-  /// <param name="vehicleDef"></param>
-  /// <param name="startTile"></param>
-  /// <param name="destTile"></param>
   public bool CanReach(VehicleDef vehicleDef, PlanetTile startTile, PlanetTile destTile)
   {
     if (startTile < 0 || startTile >= Find.WorldGrid.TilesCount || destTile < 0 ||

@@ -57,7 +57,7 @@ internal class Patch_WorldPathing : IPatchCategory
       int bestTile = WorldHelper.BestGotoDestForVehicle(vehicleCaravan, tile);
       if (bestTile >= 0)
       {
-        vehicleCaravan.vehiclePather.StartPath(bestTile, null, true);
+        vehicleCaravan.vehiclePather.StartPath(bestTile, arrivalAction: null);
         vehicleCaravan.gotoMote.OrderedToTile(bestTile);
         SoundDefOf.ColonistOrdered.PlayOneShotOnCamera();
       }

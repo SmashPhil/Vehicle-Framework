@@ -25,7 +25,7 @@ internal sealed class PathPreview : ITargeter
   private readonly Type type;
 
   private readonly IPathingManager pathingManager;
-  private readonly IPathFinder<PathSettings> pathFinder;
+  private readonly IPathFinder<PathSettings, Path> pathFinder;
   private readonly VehicleReachability reachability;
   private ChunkSearch chunkSearch;
 
@@ -39,7 +39,7 @@ internal sealed class PathPreview : ITargeter
 
   public enum Type { PathFinding, BreachPath, BreachTarget };
 
-  private PathPreview(IPathingManager pathingManager, IPathFinder<PathSettings> pathFinder,
+  private PathPreview(IPathingManager pathingManager, IPathFinder<PathSettings, Path> pathFinder,
     Map map, Type type, in PathSettings settings)
   {
     this.pathingManager = pathingManager;

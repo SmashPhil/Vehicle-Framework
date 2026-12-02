@@ -27,8 +27,6 @@ public class VehicleRoutePlanner : WorldComponent
 	private static readonly Vector2 BottomWindowSize = new(500f, 95f);
 	private static readonly Vector2 BottomButtonSize = new(160f, 40f);
 
-	private WorldVehiclePathfinder pathfinder;
-
 	private Action onFinishCallback;
 	private Action<PlanetTile> onChooseRouteCallback;
 
@@ -80,12 +78,6 @@ public class VehicleRoutePlanner : WorldComponent
 				Find.WorldObjects.PlayerControlledCaravanAt(waypoints[0].Tile) :
 				null;
 		}
-	}
-
-	public override void FinalizeInit(bool fromLoad)
-	{
-		base.FinalizeInit(fromLoad);
-		pathfinder = Find.World.GetComponent<WorldVehiclePathfinder>();
 	}
 
 	private void Start(Action onFinishCallback, Action<PlanetTile> onChooseRouteCallback)
@@ -145,6 +137,7 @@ public class VehicleRoutePlanner : WorldComponent
 		onFinishCallback?.Invoke();
 		onFinishCallback = null;
 		onChooseRouteCallback = null;
+    caravanInfo = null;
 		ReleasePaths();
 	}
 
@@ -462,7 +455,7 @@ public class VehicleRoutePlanner : WorldComponent
 	{
 		foreach (WorldPath path in paths)
 		{
-			path.ReleaseToPool();
+			path.Dispose();
 		}
 		paths.Clear();
 	}
@@ -471,17 +464,33 @@ public class VehicleRoutePlanner : WorldComponent
 	{
 		ReleasePaths();
 
-		for (int i = 1; i < waypoints.Count; i++)
-		{
-			paths.Add(pathfinder.FindPath(waypoints[i - 1].Tile, waypoints[i].Tile,
-				vehicleDefs));
-		}
-		cachedTicksToWaypoint.Clear();
-		int ticksToArrive = 0;
-		int caravanTicksPerMove = CaravanTicksPerMove;
+		if (WorldVehiclePathfinder.Instance is not { } pathfinder)
+			return;
 
+		cachedTicksToWaypoint.Clear();
 		if (waypoints.Count == 0)
 			return;
+
+		paths.Capacity = waypoints.Count - 1;
+		for (int i = 1; i < waypoints.Count;)
+		{
+			RoutePlannerWaypoint destination = waypoints[i];
+			WorldPath path = pathfinder.FindPath(waypoints[i - 1].Tile, destination.Tile, vehicleDefs);
+			if (path is { Found: true })
+			{
+				paths.Add(path);
+				i++;
+				continue;
+			}
+
+			path?.Dispose();
+			destination.Destroy();
+			waypoints.RemoveAt(i);
+			SoundDefOf.ClickReject.PlayOneShotOnCamera();
+		}
+
+		int ticksToArrive = 0;
+		int caravanTicksPerMove = CaravanTicksPerMove;
 
 		cachedTicksToWaypoint.Add(0);
 		for (int j = 1; j < waypoints.Count; j++)

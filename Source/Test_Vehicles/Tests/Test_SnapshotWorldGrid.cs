@@ -82,7 +82,7 @@ internal sealed class Test_SnapshotWorldGrid
     layer.Tiles.Add(tile);
     TileData[] tiles = [previous];
 
-    new SnapshotWorldGrid { layer = layer, tiles = tiles }.Run(tiles.Length);
+    new SnapshotWorldGridJob { layer = layer, tiles = tiles }.Run(tiles.Length);
 
     return tiles[0];
   }

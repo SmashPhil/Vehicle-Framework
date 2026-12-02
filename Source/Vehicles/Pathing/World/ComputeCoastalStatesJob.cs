@@ -7,7 +7,7 @@ using Unity.Jobs;
 
 namespace Vehicles.World;
 
-internal struct ComputeCoastalStates : IJobFor
+internal struct ComputeCoastalStatesJob : IJobFor
 {
   [ReadOnly] public required NativeArray<int> offsets;
   [ReadOnly] public required NativeArray<PlanetTile> neighbors;

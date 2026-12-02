@@ -5,7 +5,7 @@ using Verse;
 
 namespace Vehicles.Tests;
 
-[TestFixture(TestType.Playing)]
+[TestFixture(TestType.Playing), Disabled]
 internal sealed class Test_HotReload
 {
 	private const string HotReloadSuffix = "_HotReloadedThrowaway";

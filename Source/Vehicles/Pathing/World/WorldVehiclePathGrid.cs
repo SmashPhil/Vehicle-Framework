@@ -14,6 +14,7 @@ using LudeonTK;
 using RimWorld;
 using RimWorld.Planet;
 using SmashTools;
+using SmashTools.PathFinder.World;
 using SmashTools.Performance;
 using Unity.Collections;
 using Unity.Jobs;
@@ -29,7 +30,7 @@ namespace Vehicles.World;
 [PublicAPI]
 public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVehiclePathGrid.Event>, IDisposable
 {
-  public const float ImpassableMovementDifficulty = 1000f;
+  public const float ImpassableMovementDifficulty = WorldPathFinder.ImpassableCost;
 
   internal static readonly Func<Hilliness, float> HillinessMovementDifficultyOffset;
 
@@ -52,6 +53,7 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
   private int allPathCostsRecalculatedDayOfYear = -1;
   private JobHandle handle;
 
+  private bool disposing;
   private bool disposed;
 
   // TODO 1.8 - Remove
@@ -63,17 +65,23 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
     // subsequent playthroughs.
     GameEvent.OnWorldUnloading += delegate
     {
-      // Ludeon has a memory leak for commitment mode saves where Game.Dispose is never called. The
-      // most we can do is dispose this to ensure jobs are completed so we don't crash during the
-      // transition to main menu.
+      // Game.Dispose is not called for commitment mode saves so if this condition is true we need
+      // to first dispose WorldVehiclePathfinder which could have scheduled jobs using path grids.
       if (Instance is { disposed: false })
       {
-        Log.Warning("Game was not disposed before world removal, clearing vehicle path grid now.");
+        WorldVehiclePathfinder.Instance?.Dispose();
         Instance.Dispose();
       }
+      Instance = null;
     };
-    GameEvent.OnWorldRemoved += () => Instance = null;
-    GameEvent.OnGameDisposing += () => Instance.Dispose();
+    GameEvent.OnGameDisposing += delegate
+    {
+      Instance.disposing = true;
+      if (Instance.Recalculating)
+      {
+        Instance.CompletePathGridJob();
+      }
+    };
 
     MethodInfo hillinessMethod =
       AccessTools.Method(typeof(WorldPathGrid), "HillinessMovementDifficultyOffset");
@@ -351,7 +359,7 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
   internal void RecalculateAllPathCosts()
   {
     Assert.IsTrue(LongEventUtils.InMainOrEventThread);
-    if (GridOwners.World.AllOwners.Length == 0)
+    if (disposing || GridOwners.World.AllOwners.Length == 0)
       return;
 
     if (Recalculating)
@@ -368,14 +376,14 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
     SurfaceLayer surface = Find.WorldGrid.Surface;
 
     // These two read from RimWorld world grid, and must be completed immediately to avoid racing.
-    JobHandle snapshotHandle = new SnapshotWorldGrid
+    JobHandle snapshotHandle = new SnapshotWorldGridJob
     {
       layer = Find.WorldGrid.Surface,
       tiles = tiles
     }.ScheduleParallel(Find.WorldGrid.TilesCount,
       UnityData.GetIdealBatchCount(Find.WorldGrid.TilesCount),
       dependency: default);
-    snapshotHandle = new ComputeWinterCosts
+    snapshotHandle = new ComputeWinterCostsJob
     {
       ticksAbs = GenTicks.TicksAbs,
       winter = winter.Write
@@ -385,7 +393,7 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
     snapshotHandle.Complete();
 
     // The rest can be computed asynchronously
-    handle = new ComputeCoastalStates
+    handle = new ComputeCoastalStatesJob
     {
       offsets = surface.UnsafeTileIDToNeighbors_offsets,
       neighbors = surface.UnsafeTileIDToNeighbors_values,
@@ -577,6 +585,7 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
 
     isCoastal.Dispose();
     winter.Dispose();
+    winter = null;
     for (int i = 0; i < pathGrids.Length; i++)
     {
       if (pathGrids[i] is { } pathGrid)
@@ -628,6 +637,8 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
     public bool Enabled { get; internal set; }
 
     public VehicleDef Owner { get; }
+
+    internal NativeArray<float>.ReadOnly ReadableGrid => costs.Read.AsReadOnly();
 
     internal NativeArray<float> WritableGrid => costs.Write;
 

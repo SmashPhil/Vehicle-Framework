@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using RimWorld;
 using RimWorld.Planet;
+using SmashTools;
+using SmashTools.PathFinder.World;
 using Unity.Collections;
 using UnityEngine;
 using Verse;
@@ -12,7 +14,7 @@ namespace Vehicles.World;
 /// <summary>
 /// Vehicle pathfinder for world map
 /// </summary>
-public class WorldVehiclePathfinder : WorldComponent
+public class WorldVehiclePathfinder : WorldComponent, IDisposable
 {
   private const int SearchLimit = 500000;
 
@@ -23,26 +25,42 @@ public class WorldVehiclePathfinder : WorldComponent
     new CurvePoint(130f, 2f),
   ];
 
+  private static readonly SimpleCurve HeuristicWeightByVehicleCount =
+  [
+    new CurvePoint(1, 0.05f),
+    new CurvePoint(5, 0.25f),
+    new CurvePoint(10, 1)
+  ];
+
+  private readonly WorldPathFinder pathFinder;
+
   private readonly FastPriorityQueue<CostNode> openList;
 
   private readonly PathFinderNodeFast[] calcGrid;
-  private readonly float[] tileCache;
-
-  private readonly TileFeatureLookup tileFeatureLookup;
 
   private ushort statusOpenValue = 1;
   private ushort statusClosedValue = 2;
+
+  private bool disposed;
+
+  static WorldVehiclePathfinder()
+  {
+    GameEvent.OnGameDisposing += delegate
+    {
+      if (Instance is { disposed: false })
+      {
+        Instance.Dispose();
+      }
+    };
+  }
 
   public WorldVehiclePathfinder(RimWorld.Planet.World world) : base(world)
   {
     this.world = world;
     calcGrid = new PathFinderNodeFast[Find.WorldGrid.TilesCount];
     openList = new FastPriorityQueue<CostNode>(new CostNodeComparer());
-    tileFeatureLookup = new TileFeatureLookup(Find.WorldGrid);
 
-    tileFeatureLookup.RegisterAllFeatureTypes();
-    tileCache = new float[tileFeatureLookup.TileCacheSize];
-
+    pathFinder = new WorldPathFinder(Find.WorldGrid.Surface);
     Instance = this;
   }
 
@@ -52,35 +70,77 @@ public class WorldVehiclePathfinder : WorldComponent
   public static WorldVehiclePathfinder Instance { get; private set; }
 
   /// <summary>
-  /// Clear tile cache unique to tile types
+  /// Find path from <paramref name="startTile"/> to <paramref name="destTile"/> for <paramref name="caravan"/>
   /// </summary>
-  private void ClearTileCache()
+  public WorldPath FindPath(PlanetTile startTile, PlanetTile destTile, VehicleCaravan caravan)
   {
-    Array.Clear(tileCache, 0, tileCache.Length);
+    return FindPath(startTile, destTile, caravan.VehiclesListForReading);
   }
 
   /// <summary>
-  /// Retrieve cached cost for tile give biome and feature types
+  /// Find path from <paramref name="startTile"/> to <paramref name="destTile"/> for <paramref name="vehicles"/>
   /// </summary>
-  private float TileTypeCost(int tile, List<VehicleDef> vehicleDefs)
+  public WorldPath FindPath(PlanetTile startTile, PlanetTile destTile, List<VehiclePawn> vehicles)
   {
-    float cost = tileCache[tileFeatureLookup.IndexFor(tile)];
-    if (cost <= 0)
+    return FindPath(startTile, destTile, vehicles.UniqueVehicleDefsInList());
+  }
+
+  /// <summary>
+  /// Find path from <paramref name="startTile"/> to <paramref name="destTile"/> for <paramref name="vehicleDefs"/>
+  /// </summary>
+  public WorldPath FindPath(PlanetTile startTile, PlanetTile destTile, List<VehicleDef> vehicleDefs)
+  {
+    if (disposed)
+      return null;
+    if (vehicleDefs.Count == 0)
+      throw new ArgumentException("Trying to find path with no vehicles.");
+
+    var reachability = WorldVehiclePathGrid.Instance.reachability;
+    foreach (VehicleDef vehicleDef in vehicleDefs)
     {
-      cost = vehicleDefs.NullOrEmpty() ?
-        -1 :
-        vehicleDefs.Max(vehicleDef =>
-          WorldVehiclePathGrid.Instance.pathGrids[vehicleDef.DefIndex][tile]);
-      tileCache[tileFeatureLookup.IndexFor(tile)] = cost;
+      if (!reachability.CanReach(vehicleDef, startTile, destTile))
+        return WorldPath.NotFound;
     }
-    return cost;
+
+    NativeArray<float>.ReadOnly[] vehicleGrids = vehicleDefs.Select(def => WorldVehiclePathGrid.Instance[def].ReadableGrid)
+      .ToArray();
+    return pathFinder.FindPathNow(new WorldPathRequest(startTile, destTile)
+    {
+      roadCostProvider = new RoadCostProvider(vehicleDefs),
+      pathGrids = vehicleGrids,
+      heuristicStrength = HeuristicWeightByVehicleCount.Evaluate(vehicleDefs.Count),
+      neighbors = Find.WorldGrid.UnsafeTileIDToNeighbors_values,
+      offsets = Find.WorldGrid.UnsafeTileIDToNeighbors_offsets
+    });
+  }
+
+  /// <summary>
+  /// Find path from <paramref name="startTile"/> to <paramref name="destTile"/> for <paramref name="vehicleDefs"/>
+  /// </summary>
+  public WorldPathReceipt RequestPath(PlanetTile startTile, PlanetTile destTile, List<VehicleDef> vehicleDefs)
+  {
+    if (disposed)
+      return null;
+
+    NativeArray<float>.ReadOnly[] vehicleGrids = vehicleDefs.Select(def => WorldVehiclePathGrid.Instance[def].ReadableGrid)
+      .ToArray();
+    return pathFinder.FindPath(new WorldPathRequest(startTile, destTile)
+    {
+      roadCostProvider = new RoadCostProvider(vehicleDefs),
+      pathGrids = vehicleGrids,
+      heuristicStrength = HeuristicWeightByVehicleCount.Evaluate(vehicleDefs.Count),
+      neighbors = Find.WorldGrid.UnsafeTileIDToNeighbors_values,
+      offsets = Find.WorldGrid.UnsafeTileIDToNeighbors_offsets
+    });
   }
 
   /// <summary>
   /// Find path from <paramref name="startTile"/> to <paramref name="destTile"/> for <paramref name="caravan"/>
   /// </summary>
+  // TODO 1.8 - Remove
+  [Obsolete("Use overload with no terminator, the legacy pathfinder is unoptimized and will be removed on 1.8.", error: true)]
   public WorldPath FindPath(PlanetTile startTile, PlanetTile destTile, VehicleCaravan caravan,
-    Func<float, bool> terminator = null)
+    Func<float, bool> terminator)
   {
     return FindPath(startTile, destTile, caravan.VehiclesListForReading, caravan.TicksPerMove,
       terminator);
@@ -89,169 +149,171 @@ public class WorldVehiclePathfinder : WorldComponent
   /// <summary>
   /// Find path from <paramref name="startTile"/> to <paramref name="destTile"/> for <paramref name="vehicles"/>
   /// </summary>
+  // TODO 1.8 - Remove
+  [Obsolete("Use overload with no terminator, the legacy pathfinder is unoptimized and will be removed on 1.8.", error: true)]
   public WorldPath FindPath(PlanetTile startTile, PlanetTile destTile, List<VehiclePawn> vehicles,
-    int ticksPerMove = VehicleCaravanTicksPerMoveUtility.DefaultTicksPerMove,
-    Func<float, bool> terminator = null)
+    int ticksPerMove, Func<float, bool> terminator)
   {
-    return FindPath(startTile, destTile, vehicles.UniqueVehicleDefsInList(), ticksPerMove,
-      terminator);
+    return FindPath(startTile, destTile, vehicles.UniqueVehicleDefsInList(), ticksPerMove, terminator: null);
   }
 
-  /// <summary>
-  /// Find path from <paramref name="startTile"/> to <paramref name="destTile"/> for <paramref name="vehicleDefs"/>
-  /// </summary>
+  // TODO 1.8 - Remove
+  [Obsolete("Use overload with no terminator, the legacy pathfinder is unoptimized and will be removed on 1.8.")]
   public WorldPath FindPath(PlanetTile startTile, PlanetTile destTile, List<VehicleDef> vehicleDefs,
-    int ticksPerMove = VehicleCaravanTicksPerMoveUtility.DefaultTicksPerMove,
-    Func<float, bool> terminator = null)
+    int ticksPerMove, Func<float, bool> terminator)
   {
     if (vehicleDefs.NullOrEmpty())
     {
       Log.Error("Attempting to find path with no vehicles.");
       return WorldPath.NotFound;
     }
-    ClearTileCache();
-    try
+    string vehiclesPathing = string.Join(",", vehicleDefs.Select(v => v.defName));
+    if (startTile < 0)
     {
-      string vehiclesPathing = string.Join(",", vehicleDefs.Select(v => v.defName));
-      if (startTile < 0)
-      {
-        Log.Error(
-          $"Tried to FindPath with invalid startTile={startTile} vehicles={vehiclesPathing}");
-        return WorldPath.NotFound;
-      }
-      if (destTile < 0)
-      {
-        Log.Error(
-          $"Tried to FindPath with invalid destTile={destTile} vehicles={vehiclesPathing}");
-        return WorldPath.NotFound;
-      }
-      if (!vehicleDefs.All(vehicleDef =>
-        WorldVehiclePathGrid.Instance.reachability.CanReach(vehicleDef, startTile, destTile)))
-      {
-        return WorldPath.NotFound;
-      }
+      Log.Error(
+        $"Tried to FindPath with invalid startTile={startTile} vehicles={vehiclesPathing}");
+      return WorldPath.NotFound;
+    }
+    if (destTile < 0)
+    {
+      Log.Error(
+        $"Tried to FindPath with invalid destTile={destTile} vehicles={vehiclesPathing}");
+      return WorldPath.NotFound;
+    }
+    if (!vehicleDefs.All(vehicleDef =>
+      WorldVehiclePathGrid.Instance.reachability.CanReach(vehicleDef, startTile, destTile)))
+    {
+      return WorldPath.NotFound;
+    }
 
-      WorldGrid grid = world.grid;
-      bool coastalTravel =
-        vehicleDefs.All(v => v.properties.customBiomeCosts.ContainsKey(BiomeDefOf.Ocean));
-      NativeArray<int> tileIDToNeighborsOffsets = grid.UnsafeTileIDToNeighbors_offsets;
-      NativeArray<PlanetTile> tileIDToNeighborsValues = grid.UnsafeTileIDToNeighbors_values;
-      Vector3 normalized = grid.GetTileCenter(destTile).normalized;
-      float bestRoadDiscount = DefDatabase<RoadDef>.AllDefsListForReading.Min(road =>
-        RoadCostHelper.GetRoadMovementDifficultyMultiplier(vehicleDefs, road));
-      int tilesSearched = 0;
-      int heuristicStrength = CalculateHeuristicStrength(startTile, destTile);
-      statusOpenValue += 2;
-      statusClosedValue += 2;
-      if (statusClosedValue >= 65435)
+    WorldGrid grid = world.grid;
+    bool coastalTravel =
+      vehicleDefs.All(v => v.properties.customBiomeCosts.ContainsKey(BiomeDefOf.Ocean));
+    NativeArray<int> tileIDToNeighborsOffsets = grid.UnsafeTileIDToNeighbors_offsets;
+    NativeArray<PlanetTile> tileIDToNeighborsValues = grid.UnsafeTileIDToNeighbors_values;
+    Vector3 normalized = grid.GetTileCenter(destTile).normalized;
+    float bestRoadDiscount = DefDatabase<RoadDef>.AllDefsListForReading.Min(road =>
+      RoadCostHelper.GetRoadMovementDifficultyMultiplier(vehicleDefs, road));
+    int tilesSearched = 0;
+    int heuristicStrength = CalculateHeuristicStrength(startTile, destTile);
+    statusOpenValue += 2;
+    statusClosedValue += 2;
+    if (statusClosedValue >= 65435)
+    {
+      ResetStatuses();
+    }
+    calcGrid[startTile].knownCost = 0;
+    calcGrid[startTile].heuristicCost = 0;
+    calcGrid[startTile].costNodeCost = 0;
+    calcGrid[startTile].parentTile = startTile;
+    calcGrid[startTile].status = statusOpenValue;
+    openList.Clear();
+    openList.Push(new CostNode(startTile, 0));
+    while (openList.Count > 0)
+    {
+      CostNode costNode = openList.Pop();
+      if (costNode.cost == calcGrid[costNode.tile].costNodeCost)
       {
-        ResetStatuses();
-      }
-      calcGrid[startTile].knownCost = 0;
-      calcGrid[startTile].heuristicCost = 0;
-      calcGrid[startTile].costNodeCost = 0;
-      calcGrid[startTile].parentTile = startTile;
-      calcGrid[startTile].status = statusOpenValue;
-      openList.Clear();
-      openList.Push(new CostNode(startTile, 0));
-      while (openList.Count > 0)
-      {
-        CostNode costNode = openList.Pop();
-        if (costNode.cost == calcGrid[costNode.tile].costNodeCost)
+        int tile = costNode.tile;
+        if (calcGrid[tile].status != statusClosedValue)
         {
-          int tile = costNode.tile;
-          if (calcGrid[tile].status != statusClosedValue)
+          if (tile == destTile)
           {
-            if (tile == destTile)
+            return FinalizedPath(tile);
+          }
+          if (tilesSearched > SearchLimit)
+          {
+            Log.Warning(
+              $"{vehiclesPathing} pathing from {startTile} to {destTile}. Hit search limit of {SearchLimit} tiles.");
+            return WorldPath.NotFound;
+          }
+          int neighborOffsetCount = (tile + 1 < tileIDToNeighborsOffsets.Length) ?
+            tileIDToNeighborsOffsets[tile + 1] :
+            tileIDToNeighborsValues.Length;
+          for (int i = tileIDToNeighborsOffsets[tile]; i < neighborOffsetCount; i++)
+          {
+            int neighbor = tileIDToNeighborsValues[i];
+            if (calcGrid[neighbor].status != statusClosedValue)
             {
-              return FinalizedPath(tile);
-            }
-            if (tilesSearched > SearchLimit)
-            {
-              Log.Warning(
-                $"{vehiclesPathing} pathing from {startTile} to {destTile}. Hit search limit of {SearchLimit} tiles.");
-              return WorldPath.NotFound;
-            }
-            int neighborOffsetCount = (tile + 1 < tileIDToNeighborsOffsets.Length) ?
-              tileIDToNeighborsOffsets[tile + 1] :
-              tileIDToNeighborsValues.Length;
-            for (int i = tileIDToNeighborsOffsets[tile]; i < neighborOffsetCount; i++)
-            {
-              int neighbor = tileIDToNeighborsValues[i];
-              if (calcGrid[neighbor].status != statusClosedValue)
+              bool allPassable = vehicleDefs.All(vehicleDef =>
+                WorldVehiclePathGrid.Instance.Passable(neighbor, vehicleDef));
+              if (allPassable)
               {
-                bool allPassable = vehicleDefs.All(vehicleDef =>
-                  WorldVehiclePathGrid.Instance.Passable(neighbor, vehicleDef));
-                if (allPassable)
+                float highestTerrainCost = TileTypeCost(neighbor, vehicleDefs);
+                if (coastalTravel)
                 {
-                  float highestTerrainCost = TileTypeCost(neighbor, vehicleDefs);
-                  if (coastalTravel)
+                  if (tile != startTile && neighbor != destTile)
                   {
-                    if (tile != startTile && neighbor != destTile)
+                    highestTerrainCost = vehicleDefs.Max(vehicleDef =>
+                      WorldVehiclePathGrid.ConsistentDirectionCost(tile, neighbor, vehicleDef));
+                  }
+                }
+                RoadCostHelper.RoadMultiplier roadMultiplier =
+                  RoadCostHelper.GetRoadMovementMultiplier(vehicleDefs, tile, neighbor);
+                int totalPathCost = (int)(ticksPerMove * highestTerrainCost * roadMultiplier.multiplier) +
+                  calcGrid[tile].knownCost;
+                ushort status = calcGrid[neighbor].status;
+                bool diffStatusValues =
+                  status != statusClosedValue && status != statusOpenValue;
+                if (diffStatusValues || calcGrid[neighbor].knownCost > totalPathCost)
+                {
+                  Vector3 tileCenter = grid.GetTileCenter(neighbor);
+                  if (diffStatusValues)
+                  {
+                    float tileDistance = grid.ApproxDistanceInTiles(
+                      GenMath.SphericalDistance(tileCenter.normalized, normalized));
+                    calcGrid[neighbor].heuristicCost = Mathf.RoundToInt(ticksPerMove *
+                      tileDistance * heuristicStrength * bestRoadDiscount);
+                  }
+                  int costNodeCost = totalPathCost + calcGrid[neighbor].heuristicCost;
+                  calcGrid[neighbor].parentTile = tile;
+                  calcGrid[neighbor].knownCost = totalPathCost;
+                  calcGrid[neighbor].status = statusOpenValue;
+                  calcGrid[neighbor].costNodeCost = costNodeCost;
+                  if (DebugHelper.World.VehicleDef != null)
+                  {
+                    if (DebugHelper.World.DebugType == WorldPathingDebugType.PathCosts)
                     {
-                      highestTerrainCost = vehicleDefs.Max(vehicleDef =>
-                        WorldVehiclePathGrid.ConsistentDirectionCost(tile, neighbor, vehicleDef));
+                      Find.World.debugDrawer.FlashTile(neighbor,
+                        colorPct: calcGrid[neighbor].knownCost / 150f,
+                        text: $"t:{ticksPerMove} h:{calcGrid[neighbor].heuristicCost}");
+                    }
+                    else if (DebugHelper.World.DebugType == WorldPathingDebugType.Reachability)
+                    {
+                      Find.World.debugDrawer.FlashTile(neighbor, colorPct: 0.55f);
                     }
                   }
-                  RoadCostHelper.RoadMultiplier roadMultiplier =
-                    RoadCostHelper.GetRoadMovementMultiplier(vehicleDefs, tile, neighbor);
-                  int totalPathCost = (int)(ticksPerMove * highestTerrainCost * roadMultiplier.multiplier) +
-                    calcGrid[tile].knownCost;
-                  ushort status = calcGrid[neighbor].status;
-                  bool diffStatusValues =
-                    status != statusClosedValue && status != statusOpenValue;
-                  if (diffStatusValues || calcGrid[neighbor].knownCost > totalPathCost)
-                  {
-                    Vector3 tileCenter = grid.GetTileCenter(neighbor);
-                    if (diffStatusValues)
-                    {
-                      float tileDistance = grid.ApproxDistanceInTiles(
-                        GenMath.SphericalDistance(tileCenter.normalized, normalized));
-                      calcGrid[neighbor].heuristicCost = Mathf.RoundToInt(ticksPerMove *
-                        tileDistance * heuristicStrength * bestRoadDiscount);
-                    }
-                    int costNodeCost = totalPathCost + calcGrid[neighbor].heuristicCost;
-                    calcGrid[neighbor].parentTile = tile;
-                    calcGrid[neighbor].knownCost = totalPathCost;
-                    calcGrid[neighbor].status = statusOpenValue;
-                    calcGrid[neighbor].costNodeCost = costNodeCost;
-                    if (DebugHelper.World.VehicleDef != null)
-                    {
-                      if (DebugHelper.World.DebugType == WorldPathingDebugType.PathCosts)
-                      {
-                        Find.World.debugDrawer.FlashTile(neighbor,
-                          colorPct: calcGrid[neighbor].knownCost / 150f,
-                          text: $"t:{ticksPerMove} h:{calcGrid[neighbor].heuristicCost}");
-                      }
-                      else if (DebugHelper.World.DebugType == WorldPathingDebugType.Reachability)
-                      {
-                        Find.World.debugDrawer.FlashTile(neighbor, colorPct: 0.55f);
-                      }
-                    }
-                    openList.Push(new CostNode(neighbor, costNodeCost));
-                  }
+                  openList.Push(new CostNode(neighbor, costNodeCost));
                 }
               }
             }
-            tilesSearched++;
-            calcGrid[tile].status = statusClosedValue;
-            if (terminator != null && terminator(calcGrid[tile].costNodeCost))
-            {
-              return WorldPath.NotFound;
-            }
+          }
+          tilesSearched++;
+          calcGrid[tile].status = statusClosedValue;
+          if (terminator != null && terminator(calcGrid[tile].costNodeCost))
+          {
+            return WorldPath.NotFound;
           }
         }
       }
-      Log.Warning(
-        $"{vehiclesPathing} pathing from {startTile} to {destTile} ran out of tiles to process.");
-      return WorldPath.NotFound;
     }
-    finally
-    {
-      ClearTileCache();
-    }
+    Log.Warning(
+      $"{vehiclesPathing} pathing from {startTile} to {destTile} ran out of tiles to process.");
+    return WorldPath.NotFound;
   }
 
+  // TODO 1.8 - Remove
+  /// <summary>
+  /// Retrieve cached cost for tile give biome and feature types
+  /// </summary>
+  private float TileTypeCost(int tile, List<VehicleDef> vehicleDefs)
+  {
+    float cost = vehicleDefs.Max(vehicleDef =>
+      WorldVehiclePathGrid.Instance.pathGrids[vehicleDef.DefIndex][tile]);
+    return cost;
+  }
+
+  // TODO 1.8 - Remove
   /// <summary>
   /// Finalize path from <paramref name="lastTile"/>
   /// </summary>
@@ -260,7 +322,7 @@ public class WorldVehiclePathfinder : WorldComponent
   {
     WorldPath emptyWorldPath = Find.WorldPathPool.GetEmptyWorldPath();
     int num = lastTile;
-    for (;;)
+    while(true)
     {
       int parentTile = calcGrid[num].parentTile;
       int num2 = num;
@@ -298,6 +360,16 @@ public class WorldVehiclePathfinder : WorldComponent
   {
     float x = Find.WorldGrid.ApproxDistanceInTiles(startTile, destTile);
     return Mathf.RoundToInt(HeuristicWeights.Evaluate(x));
+  }
+
+  public void Dispose()
+  {
+    if (disposed)
+      return;
+
+    disposed = true;
+    pathFinder.Dispose();
+    Instance = null;
   }
 
   /// <summary>
@@ -407,6 +479,14 @@ public class WorldVehiclePathfinder : WorldComponent
       Hilliness hilliness = surfaceTile.hilliness;
       return (IndexFor(biomeDef) * biomeDefs.Count) + (IndexFor(riverDef) * riverDefs.Count) +
         (IndexFor(roadDef) * roadDefs.Count) + (IndexFor(hilliness) * hills.Count);
+    }
+  }
+
+  private class RoadCostProvider(List<VehicleDef> vehicleDefs) : IRoadCostProvider
+  {
+    public float GetRoadMultiplier(PlanetTile from, PlanetTile to)
+    {
+      return RoadCostHelper.GetRoadMovementMultiplier(vehicleDefs, from, to).multiplier;
     }
   }
 }

@@ -16,7 +16,7 @@ using PathRequest = SmashTools.PathFinder.PathRequest;
 namespace Vehicles;
 
 [PublicAPI]
-public sealed class PathFinderManager : IDisposable, IPathFinder<PathSettings>, IPathGridSync
+public sealed class PathFinderManager : IDisposable, IPathFinder<PathSettings, Path>, IPathGridSync
 {
   private readonly Map map;
   private readonly int width;
@@ -199,10 +199,10 @@ public sealed class PathFinderManager : IDisposable, IPathFinder<PathSettings>, 
   /// <param name="end">The destination of the path.</param>
   /// <param name="settings">PathFinder settings for this request.</param>
   /// <returns>
-  /// A promise object representing the ongoing pathfinding operation. Call <see cref="IPathPromise.GetPath"/>
+  /// A promise object representing the ongoing pathfinding operation. Call <see cref="IPathPromise{Path}.GetPath"/>
   /// to complete the operation and retrieve the path.
   /// </returns>
-  public IPathPromise RequestPath(Path.Node start, Path.Node end, PathSettings settings)
+  public IPathPromise<Path> RequestPath(Path.Node start, Path.Node end, PathSettings settings)
   {
     UpdateAll();
     PathReceipt receipt = pathFinders[settings.vehicleDef.DefIndex].RequestPath(MakeRequest(start, end, settings));

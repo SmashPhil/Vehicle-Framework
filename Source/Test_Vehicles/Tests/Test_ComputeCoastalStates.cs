@@ -28,7 +28,7 @@ internal sealed class Test_ComputeCoastalStates
     using NativeBitArraySlim isCoastal = new(tiles.Length, Allocator.TempJob);
     isCoastal.Set(2, true);
 
-    new ComputeCoastalStates
+    new ComputeCoastalStatesJob
     {
       offsets = offsets,
       neighbors = neighbors,
@@ -55,7 +55,7 @@ internal sealed class Test_ComputeCoastalStates
     using NativeArray<PlanetTile> neighbors = new([64, 63], Allocator.TempJob);
     using NativeBitArraySlim isCoastal = new(tiles.Length, Allocator.TempJob);
 
-    new ComputeCoastalStates
+    new ComputeCoastalStatesJob
     {
       offsets = offsets,
       neighbors = neighbors,

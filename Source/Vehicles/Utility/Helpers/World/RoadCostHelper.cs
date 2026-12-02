@@ -89,18 +89,25 @@ public static class RoadCostHelper
     return Mathf.Clamp(maxValue, 0.01f, 100);
   }
 
-  public static RoadMultiplier GetRoadMovementMultiplier(List<VehiclePawn> vehicles, int fromTile, int toTile)
+  public static RoadMultiplier GetRoadMovementMultiplier(List<VehiclePawn> vehicles, PlanetTile fromTile, PlanetTile toTile)
   {
-    List<SurfaceTile.RoadLink> roads = Find.WorldGrid.Surface[fromTile].Roads;
-    if (roads == null)
-    {
-      return RoadMultiplier.OffRoad(MaxOffRoadMultiplier(vehicles));
-    }
-    if (toTile == -1)
+    if (fromTile.Tile is not SurfaceTile fromSurface)
+      return default;
+    if (toTile.Tile is not SurfaceTile toSurface)
+      return default;
+    if (!toTile.Valid)
     {
       toTile = Find.WorldGrid.FindMostReasonableAdjacentTileForDisplayedPathCost(fromTile);
     }
-    foreach (SurfaceTile.RoadLink roadLink in roads)
+
+    List<SurfaceTile.RoadLink> fromRoads = fromSurface.Roads;
+    List<SurfaceTile.RoadLink> toRoads = toSurface.Roads;
+    if (fromRoads.NullOrEmpty() || toRoads.NullOrEmpty())
+    {
+      return RoadMultiplier.OffRoad(MaxOffRoadMultiplier(vehicles));
+    }
+    
+    foreach (SurfaceTile.RoadLink roadLink in fromRoads)
     {
       if (roadLink.neighbor != toTile)
         continue;
@@ -108,7 +115,7 @@ public static class RoadCostHelper
       float roadMultiplier = GetRoadMovementDifficultyMultiplier(vehicles, roadLink.road);
       return new RoadMultiplier(roadLink.road, roadMultiplier);
     }
-    return RoadMultiplier.Default;
+    return RoadMultiplier.OffRoad(MaxOffRoadMultiplier(vehicles));
 
     static float MaxOffRoadMultiplier(List<VehiclePawn> vehicles)
     {
@@ -125,18 +132,24 @@ public static class RoadCostHelper
     }
   }
 
-  public static RoadMultiplier GetRoadMovementMultiplier(List<VehicleDef> vehicleDefs, int fromTile, int toTile)
+  public static RoadMultiplier GetRoadMovementMultiplier(List<VehicleDef> vehicleDefs, PlanetTile fromTile, PlanetTile toTile)
   {
-    List<SurfaceTile.RoadLink> roads = Find.WorldGrid.Surface[fromTile].Roads;
-    if (roads == null)
-    {
-      return RoadMultiplier.OffRoad(MaxOffRoadMultiplier(vehicleDefs));
-    }
-    if (toTile == -1)
+    if (fromTile.Tile is not SurfaceTile fromSurface)
+      return default;
+    if (toTile.Tile is not SurfaceTile toSurface)
+      return default;
+    if (!toTile.Valid)
     {
       toTile = Find.WorldGrid.FindMostReasonableAdjacentTileForDisplayedPathCost(fromTile);
     }
-    foreach (SurfaceTile.RoadLink roadLink in roads)
+
+    List<SurfaceTile.RoadLink> fromRoads = fromSurface.Roads;
+    List<SurfaceTile.RoadLink> toRoads = toSurface.Roads;
+    if (fromRoads.NullOrEmpty() || toRoads.NullOrEmpty())
+    {
+      return RoadMultiplier.OffRoad(MaxOffRoadMultiplier(vehicleDefs));
+    }
+    foreach (SurfaceTile.RoadLink roadLink in fromRoads)
     {
       if (roadLink.neighbor != toTile)
         continue;
@@ -144,7 +157,7 @@ public static class RoadCostHelper
       float roadMultiplier = GetRoadMovementDifficultyMultiplier(vehicleDefs, roadLink.road);
       return new RoadMultiplier(roadLink.road, roadMultiplier);
     }
-    return RoadMultiplier.Default;
+    return RoadMultiplier.OffRoad(MaxOffRoadMultiplier(vehicleDefs));
 
     static float MaxOffRoadMultiplier(List<VehicleDef> vehicleDefs)
     {

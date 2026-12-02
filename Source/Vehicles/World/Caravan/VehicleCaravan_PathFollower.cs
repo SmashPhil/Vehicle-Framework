@@ -5,8 +5,10 @@ using System.Text;
 using JetBrains.Annotations;
 using RimWorld;
 using RimWorld.Planet;
+using SmashTools.PathFinder.World;
 using SmashTools.Performance;
 using UnityEngine;
+using UnityEngine.Assertions;
 using Verse;
 
 namespace Vehicles.World;
@@ -15,8 +17,8 @@ namespace Vehicles.World;
 public sealed class VehicleCaravan_PathFollower : IExposable
 {
   private const int MaxMoveTicks = 30000;
-  private const int MaxCheckAheadNodes = 20;
 
+  // TODO 1.8 - Remove
   public const float DefaultPathCostToPayPerTick = 1f;
   public const int FinalNoRestPushMaxDurationTicks = 10000;
 
@@ -30,6 +32,7 @@ public sealed class VehicleCaravan_PathFollower : IExposable
   public float nextTileCostTotal = 1f;
   private PlanetTile destTile;
   private CaravanArrivalAction arrivalAction;
+  private WorldPathReceipt receipt;
   public WorldPath curPath;
 
   public VehicleCaravan_PathFollower(VehicleCaravan caravan)
@@ -41,10 +44,7 @@ public sealed class VehicleCaravan_PathFollower : IExposable
 
   public PlanetTile NextTile => nextTile;
 
-  public bool Moving
-  {
-    get { return moving && caravan.Spawned; }
-  }
+  public bool Moving => moving && caravan.Spawned;
 
   public bool MovingNow
   {
@@ -55,17 +55,7 @@ public sealed class VehicleCaravan_PathFollower : IExposable
     }
   }
 
-  public CaravanArrivalAction ArrivalAction
-  {
-    get
-    {
-      if (!Moving)
-      {
-        return null;
-      }
-      return arrivalAction;
-    }
-  }
+  public CaravanArrivalAction ArrivalAction => Moving ? arrivalAction : null;
 
   public bool Paused
   {
@@ -82,8 +72,7 @@ public sealed class VehicleCaravan_PathFollower : IExposable
       }
       else if (!Moving)
       {
-        Log.Error("Tried to pause caravan movement of " + caravan.ToStringSafe<Caravan>() +
-          " but it's not moving.");
+        Log.Error($"Tried to pause caravan movement of {caravan.ToStringSafe<Caravan>()} but it's not moving.");
       }
       else
       {
@@ -119,6 +108,10 @@ public sealed class VehicleCaravan_PathFollower : IExposable
       PatherFailed();
       return false;
     }
+
+    receipt?.Dispose();
+    receipt = null;
+
     this.destTile = destTile;
     this.arrivalAction = arrivalAction;
     caravan.Notify_DestinationOrPauseStatusChanged();
@@ -133,25 +126,29 @@ public sealed class VehicleCaravan_PathFollower : IExposable
       PatherArrived();
       return true;
     }
-    if (curPath != null)
-    {
-      curPath.ReleaseToPool();
-    }
+    curPath?.Dispose();
     curPath = null;
     moving = true;
-    if (repathImmediately && TrySetNewPath() && nextTileCostLeft <= 0f && moving)
+    if (repathImmediately)
     {
-      TryEnterNextPathTile();
+      SetPath(GenerateNewPath());
+      if (curPath is { Found: true } && nextTileCostLeft <= 0f && moving)
+      {
+        TryEnterNextPathTile();
+      }
+    }
+    else
+    {
+      RequestNewPath();
     }
     return true;
   }
 
   public void StopDead()
   {
-    if (curPath != null)
-    {
-      curPath.ReleaseToPool();
-    }
+    receipt?.Dispose();
+    receipt = null;
+    curPath?.Dispose();
     curPath = null;
     moving = false;
     paused = false;
@@ -173,10 +170,13 @@ public sealed class VehicleCaravan_PathFollower : IExposable
         MessageTypeDefOf.NegativeEvent);
       StopDead();
     }
-    if (caravan.CantMove || caravan.VehicleCantMove || caravan.OutOfFuel || paused)
-    {
+
+    if (receipt != null && !TrySetNewPath())
       return;
-    }
+
+    if (caravan.CantMove || caravan.VehicleCantMove || caravan.OutOfFuel || paused)
+      return;
+
     if (nextTileCostLeft > 0f)
     {
       nextTileCostLeft -= CostToPayThisTick();
@@ -257,15 +257,17 @@ public sealed class VehicleCaravan_PathFollower : IExposable
       return;
     }
     caravan.Tile = nextTile;
-    if (NeedNewPath() && !TrySetNewPath())
-    {
-      return;
-    }
     if (AtDestinationPosition())
     {
       PatherArrived();
       return;
     }
+    if (NeedNewPath())
+    {
+      RequestNewPath();
+      return;
+    }
+
     if (curPath.NodesLeftCount == 0)
     {
       Log.Error(caravan + " ran out of path nodes. Force-arriving.");
@@ -289,9 +291,9 @@ public sealed class VehicleCaravan_PathFollower : IExposable
     {
       Log.Error($"{caravan} entering {nextTile} which is impassable");
     }
-    int num = CostToMove(caravan.Tile, nextTile);
-    nextTileCostTotal = num;
-    nextTileCostLeft = num;
+    int cost = CostToMove(caravan.Tile, nextTile);
+    nextTileCostTotal = cost;
+    nextTileCostLeft = cost;
   }
 
   private int CostToMove(PlanetTile start, PlanetTile end)
@@ -337,24 +339,20 @@ public sealed class VehicleCaravan_PathFollower : IExposable
       explanation.AppendLine("TileMovementDifficulty".Translate() + ":");
     }
 
-    float cost = float.MaxValue;
+    float cost = float.MinValue;
     string tileExplanation = null;
     foreach (VehicleDef vehicleDef in vehicleDefs)
     {
       using var tileSbScope = GlobalObjectPool.Get(out StringBuilder tileStringBuilder);
       float newCost = WorldVehiclePathGrid.CalculatedMovementDifficultyAt(end, vehicleDef,
         explanation != null ? tileStringBuilder : null);
-      if (newCost < cost)
+      if (newCost > cost)
       {
         cost = newCost;
         tileExplanation = tileStringBuilder.ToString();
       }
     }
     explanation?.AppendLine(tileExplanation.Indented("  "));
-
-    float winterOffset =
-      WinterPathingHelper.GetCurrentWinterMovementDifficultyOffset(vehicleDefs, end, explanation);
-    cost += winterOffset;
 
     RoadCostHelper.RoadMultiplier roadSummary =
       RoadCostHelper.GetRoadMovementMultiplier(vehicleDefs, start, end);
@@ -382,7 +380,8 @@ public sealed class VehicleCaravan_PathFollower : IExposable
     return finalTicksPerMove;
   }
 
-  [Profile, Obsolete]
+  // TODO 1.8 - Remove
+  [Profile, Obsolete("Use overload with TicksPerMoveData")]
   public static int CostToMove(List<VehiclePawn> vehicles, int ticksPerMove, PlanetTile start,
     PlanetTile end, int? ticksAbs = null, StringBuilder explanation = null,
     string caravanTicksPerMoveExplanation = null)
@@ -401,26 +400,50 @@ public sealed class VehicleCaravan_PathFollower : IExposable
 
     StringBuilder explanation = data.explanation;
     explanation?.AppendLine(data.caravanTicksPerMoveExplanation);
-    StringBuilder stringBuilder = (explanation != null) ? new StringBuilder() : null;
-    float cost = float.MaxValue;
+    float winterCost = WinterPathingHelper.GetCurrentWinterMovementDifficultyOffset(vehicles, end);
+    RiverDef river = winterCost > 0f && Find.WorldGrid[end] is SurfaceTile { Rivers: { Count: > 0 } rivers }
+      ? WorldHelper.BiggestRiverOnTile(rivers).river
+      : null;
+    float cost = float.MinValue;
+    bool showWinterCost = false;
 
     string tileExplanation = null;
     foreach (VehiclePawn vehicle in vehicles)
     {
+      VehicleDef vehicleDef = vehicle.VehicleDef;
       using var tileSbScope = GlobalObjectPool.Get(out StringBuilder tileStringBuilder);
-      float newCost = WorldVehiclePathGrid.CalculatedMovementDifficultyAt(start, vehicle.VehicleDef,
+      float newCost = WorldVehiclePathGrid.CalculatedMovementDifficultyAt(end, vehicleDef,
         explanation != null ? tileStringBuilder : null);
-      if (newCost < cost)
+      // Custom river costs return before the tile calculation adds winter.
+      bool includesBaseWinter = winterCost > 0f && newCost < WorldVehiclePathGrid.ImpassableMovementDifficulty &&
+        (river == null || !vehicleDef.properties.customRiverCosts.TryGetValue(river, out float riverCost) ||
+          Mathf.Approximately(riverCost, WorldVehiclePathGrid.ImpassableMovementDifficulty));
+      if (includesBaseWinter)
+      {
+        newCost += winterCost - WinterPathingHelper.GetCurrentWinterMovementDifficultyFor(vehicleDef, end);
+      }
+      if (newCost > cost)
       {
         cost = newCost;
-        tileExplanation = tileStringBuilder.ToString();
+        showWinterCost = includesBaseWinter;
+        if (explanation != null)
+        {
+          tileExplanation = tileStringBuilder.ToString();
+          if (includesBaseWinter)
+          {
+            // Replace the tile's final winter line with the caravan penalty below.
+            tileExplanation = tileExplanation[..tileExplanation.LastIndexOf('\n')].TrimEnd('\r');
+          }
+        }
       }
     }
-    explanation?.AppendLine(tileExplanation.Indented("  "));
-
-    float winterOffset =
-      WinterPathingHelper.GetCurrentWinterMovementDifficultyOffset(vehicles, start, stringBuilder);
-    cost += winterOffset;
+    if (explanation != null)
+    {
+      if (tileExplanation != null)
+        explanation.AppendLine(tileExplanation.Indented("  "));
+      if (showWinterCost)
+        explanation.AppendLine($"  {"Winter".Translate()}: {winterCost.ToStringWithSign("0.#")}");
+    }
 
     RoadCostHelper.RoadMultiplier roadSummary = RoadCostHelper.GetRoadMovementMultiplier(vehicles, start, end);
     if (explanation != null)
@@ -473,26 +496,28 @@ public sealed class VehicleCaravan_PathFollower : IExposable
 
   private bool TrySetNewPath()
   {
-    WorldPath worldPath = GenerateNewPath();
+    if (receipt is not { IsCompleted: true })
+      return false;
+
+    WorldPath worldPath = receipt.GetPath();
+    receipt.Dispose();
+    receipt = null;
     if (!worldPath.Found)
     {
       PatherFailed();
       return false;
     }
-    if (curPath != null)
-    {
-      curPath.ReleaseToPool();
-    }
-    curPath = worldPath;
+    SetPath(worldPath);
     return true;
   }
 
-  private WorldPath GenerateNewPath()
+  private void SetPath(WorldPath worldPath)
   {
-    int num = moving && nextTile.Valid && IsNextTilePassable() ? nextTile : caravan.Tile;
-    WorldPath worldPath = WorldVehiclePathfinder.Instance.FindPath(num, destTile, caravan);
+    if (worldPath is not { Found: true })
+      return;
 
-    if (worldPath.Found && num != caravan.Tile)
+    PlanetTile startTile = worldPath.FirstNode;
+    if (startTile != caravan.Tile)
     {
       if (worldPath.NodesLeftCount >= 2 && worldPath.Peek(1) == caravan.Tile)
       {
@@ -509,7 +534,22 @@ public sealed class VehicleCaravan_PathFollower : IExposable
         worldPath.AddNodeAtStart(caravan.Tile);
       }
     }
-    return worldPath;
+    curPath?.Dispose();
+    curPath = worldPath;
+  }
+
+  private WorldPath GenerateNewPath()
+  {
+    PlanetTile startTile = moving && nextTile.Valid && IsNextTilePassable() ? nextTile : caravan.Tile;
+    return WorldVehiclePathfinder.Instance.FindPath(startTile, destTile, caravan);
+  }
+
+  private void RequestNewPath()
+  {
+    Assert.IsNull(receipt);
+    PlanetTile startTile = moving && nextTile.Valid && IsNextTilePassable() ? nextTile : caravan.Tile;
+    receipt = WorldVehiclePathfinder.Instance.RequestPath(startTile, destTile,
+      caravan.UniqueVehicleDefsInCaravan().ToList());
   }
 
   private bool AtDestinationPosition()
@@ -519,18 +559,18 @@ public sealed class VehicleCaravan_PathFollower : IExposable
 
   private bool NeedNewPath()
   {
-    if (!moving)
-    {
+    const int MaxCheckAheadNodes = 20;
+
+    if (!moving || receipt != null)
       return false;
-    }
-    if (curPath == null || !curPath.Found || curPath.NodesLeftCount == 0)
-    {
+
+    if (curPath is not { Found: true, NodesLeftCount: > 0 })
       return true;
-    }
+
     for (int i = 0; i < MaxCheckAheadNodes && i < curPath.NodesLeftCount; i++)
     {
-      int tileID = curPath.Peek(i);
-      if (!IsPassable(tileID))
+      PlanetTile tileId = curPath.Peek(i);
+      if (!IsPassable(tileId))
       {
         return true;
       }
@@ -554,7 +594,7 @@ public sealed class VehicleCaravan_PathFollower : IExposable
       // If vehicles failed to load, it may no longer be a valid VehicleCaravan
       caravan.RecacheVehiclesOrConvertCaravan();
       if (Current.ProgramState != ProgramState.Entry && moving &&
-        !StartPath(destTile, arrivalAction, true, false))
+        !StartPath(destTile, arrivalAction, repathImmediately: false, resetPauseStatus: false))
       {
         StopDead();
       }

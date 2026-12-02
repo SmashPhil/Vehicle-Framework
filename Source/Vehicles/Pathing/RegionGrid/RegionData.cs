@@ -15,7 +15,7 @@ internal sealed class RegionData : IDisposable
 
   private readonly VehicleGridManager[] gridManagers;
 
-  public RegionData(IPathingManager pathing, VehicleDef vehicleDef, [CanBeNull] IPathFinder<PathSettings> pathFinder)
+  public RegionData(IPathingManager pathing, VehicleDef vehicleDef, [CanBeNull] IPathFinder<PathSettings, Path> pathFinder)
   {
     regionMaker = new VehicleRegionMaker(pathing, vehicleDef);
     regionDirtyer = new VehicleRegionDirtyer(pathing, vehicleDef, regionMaker);
