@@ -444,6 +444,7 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
 
   public void WaitUntil([NotNull] Func<bool> condition)
   {
+    Assert.IsNotNull(curPath);
     waitUntil = condition;
   }
 
