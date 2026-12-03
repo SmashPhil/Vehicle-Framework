@@ -66,9 +66,9 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
   public float nextCellCostTotal = 1f;
 
   private int waitTicks;
+  private Func<bool> waitUntil;
 
   private Rot8 endRot = Rot8.Invalid;
-  public PathSettings.GridSetting pathSearch {get; private set;}
   private PathingStatus status;
 
   private Queue<PathOrderData> pathQueue = [];
@@ -117,9 +117,11 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
 
   public bool Moving => status is PathingStatus.Moving or PathingStatus.Stopping;
 
-  public bool Waiting => waitTicks > 0;
+  public bool Waiting => waitTicks > 0 || waitUntil != null;
 
-  private bool FailOnClipping => ShouldStopClipping && (pathSearch & PathSettings.GridSetting.BreachWalls) == 0;
+  private bool FailOnClipping => ShouldStopClipping && (PathSearch & PathSettings.GridSetting.BreachWalls) == 0;
+
+  public PathSettings.GridSetting PathSearch { get; private set; }
 
   public PathRequestStatus RequestStatus
   {
@@ -193,11 +195,11 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
 
   private void ConfigureSearchSettings()
   {
-    pathSearch = PathSettings.GridSetting.None;
+    PathSearch = PathSettings.GridSetting.None;
     if (vehicle.DefaultTraverseMode() is TraverseMode.PassAllDestroyableThings or
         TraverseMode.PassAllDestroyablePlayerOwnedThings or TraverseMode.PassAllDestroyableThingsNotWater)
     {
-      pathSearch = PathSettings.GridSetting.BreachWalls | PathSettings.GridSetting.UseAvoidGrid;
+      PathSearch = PathSettings.GridSetting.BreachWalls | PathSettings.GridSetting.UseAvoidGrid;
     }
   }
 
@@ -332,6 +334,8 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
     }
 
     curPath = null;
+    waitTicks = -1;
+    waitUntil = null;
     promise?.Dispose();
     promise = null;
     status = PathingStatus.Idle;
@@ -434,7 +438,13 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
 
   public void Wait(int ticks)
   {
-    waitTicks = Mathf.Max(waitTicks, ticks);
+    Assert.IsNotNull(curPath);
+    waitTicks = ticks;
+  }
+
+  public void WaitUntil([NotNull] Func<bool> condition)
+  {
+    waitUntil = condition;
   }
 
   public void ResetToCurrentPosition()
@@ -492,7 +502,7 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
     foreach (IntVec3 radialOffset in GenRadial.RadialPattern)
     {
       IntVec3 nearestAvailableCell = vehicle.Position + radialOffset;
-      if (!vehicle.Drivable(nearestAvailableCell))
+      if (vehicle.Drivable(nearestAvailableCell))
       {
         if (nearestAvailableCell == vehicle.Position)
           return true;
@@ -582,6 +592,8 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
       waitTicks--;
       return;
     }
+    if (waitUntil != null && waitUntil())
+      return;
 
     if (RequestStatus == PathRequestStatus.Calculating)
       return;
@@ -601,6 +613,7 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
     //  vehicle.Map.snowGrid.AddDepth(vehicle.Position, -SnowReductionFromWalking);
     //}
 
+    waitUntil = null;
     PathRequest pathRequest = NeedNewPath();
     switch (pathRequest)
     {
@@ -707,7 +720,7 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
       return;
     }
 
-    if ((pathSearch & PathSettings.GridSetting.BreachWalls) != 0)
+    if ((PathSearch & PathSettings.GridSetting.BreachWalls) != 0)
     {
       foreach (int2 pos in EntityRectAt(vehicle, nextCell, vehicle.FullRotation))
       {
@@ -894,7 +907,7 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
     return pathFinder.RequestPath(start.ToPathNode(), end.ToPathNode(),
       PathSettings.For(vehicle) with
       {
-        search = pathSearch,
+        search = PathSearch,
         rotation = rot
       });
   }
@@ -904,7 +917,7 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
     Path path = pathFinder.FindPath(start.ToPathNode(), end.ToPathNode(),
       PathSettings.For(vehicle) with
       {
-        search = pathSearch,
+        search = PathSearch,
         rotation = rot
       });
     if (path is null || !path.IsValid)
