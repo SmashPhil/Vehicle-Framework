@@ -15,7 +15,7 @@ using static Vehicles.Config.FeatureFlags;
 
 namespace Vehicles;
 
-public class VehiclePathFinder : IPathFinder<PathSettings, Path>
+public class VehiclePathFinder : IPathFinder<PathSettings>
 {
   private const float RoadCostMultiplier = 0.5f;
   private const float RoadAvoidalCost = 250;
@@ -112,7 +112,7 @@ public class VehiclePathFinder : IPathFinder<PathSettings, Path>
   {
     VehiclePawn vehicle = traverseParms.pawn as VehiclePawn;
     Assert.IsNotNull(vehicle);
-    Path path = (this as IPathFinder<PathSettings, Path>)
+    Path path = (this as IPathFinder<PathSettings>)
       .FindPath(start.ToPathNode(), dest.Cell.ToPathNode(), PathSettings.For(vehicle) with
       {
         search = PathSettings.GridSetting.None
@@ -133,7 +133,7 @@ public class VehiclePathFinder : IPathFinder<PathSettings, Path>
       return VehiclePath.NotFound;
     }
 
-    Path path = (this as IPathFinder<PathSettings, Path>)
+    Path path = (this as IPathFinder<PathSettings>)
       .FindPath(start.ToPathNode(), dest.Cell.ToPathNode(), PathSettings.For(vehicle) with
       {
         search = PathSettings.GridSetting.None
@@ -141,7 +141,7 @@ public class VehiclePathFinder : IPathFinder<PathSettings, Path>
     return VehiclePath.FromCoreLibPath(path);
   }
 
-  public IPathPromise<Path> RequestPath(Path.Node start, Path.Node end, PathSettings settings)
+  public IPathPromise RequestPath(Path.Node start, Path.Node end, PathSettings settings)
   {
     AsyncPathFindAction action = AsyncPool<AsyncPathFindAction>.Get();
     VehiclePathReceipt receipt = new(action);

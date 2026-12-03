@@ -43,7 +43,7 @@ public sealed class VehiclePathingSystem : MapComponent, IDisposable, IPathingMa
 
   internal GridDebouncer PathGridDebouncer { get; private set; }
 
-  public IPathFinder<PathSettings, Path> PathFinder =>
+  public IPathFinder<PathSettings> PathFinder =>
     IsFeatureEnabled(PathFinderV2) ?
     PathFinderManager :
     VehiclePathFinder;

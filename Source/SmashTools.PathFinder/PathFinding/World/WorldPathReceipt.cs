@@ -10,7 +10,7 @@ using Verse;
 namespace SmashTools.PathFinder.World;
 
 [PublicAPI]
-public sealed class WorldPathReceipt : IPathPromise<WorldPath>
+public sealed class WorldPathReceipt : IDisposable
 {
   private WorldPathData pathData;
   private IObjectPool<WorldPathData> dataPool;

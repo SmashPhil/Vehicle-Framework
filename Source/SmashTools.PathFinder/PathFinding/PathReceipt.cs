@@ -9,7 +9,7 @@ using Verse;
 namespace SmashTools.PathFinder;
 
 [PublicAPI]
-public sealed class PathReceipt : IPathPromise<Path>
+public sealed class PathReceipt : IPathPromise
 {
   private PathData pathData;
   private IObjectPool<PathData> dataPool;

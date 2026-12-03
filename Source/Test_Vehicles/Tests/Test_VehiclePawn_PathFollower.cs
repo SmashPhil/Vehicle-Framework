@@ -24,7 +24,7 @@ internal sealed class Test_VehiclePawn_PathFollower
 
   private VehicleGroup group;
   private ThreadDisabler threadDisabler;
-  private ScopedFieldRollback<VehiclePathFollower, IPathFinder<PathSettings, Path>> pathFinderOverride;
+  private ScopedFieldRollback<VehiclePathFollower, IPathFinder<PathSettings>> pathFinderOverride;
   private StraightPathFinder pathFinder;
 
   private VehiclePawn Vehicle => group.vehicle;
@@ -47,7 +47,7 @@ internal sealed class Test_VehiclePawn_PathFollower
 
     // Use predictable pathfinder that mocks scheduled requests, avoiding job scheduling mishaps.
     pathFinder = new StraightPathFinder();
-    pathFinderOverride = new ScopedFieldRollback<VehiclePathFollower, IPathFinder<PathSettings, Path>>(
+    pathFinderOverride = new ScopedFieldRollback<VehiclePathFollower, IPathFinder<PathSettings>>(
         instance: Follower,
         name: "pathFinder",
         newValue: pathFinder);
@@ -501,7 +501,7 @@ internal sealed class Test_VehiclePawn_PathFollower
 
     using VehiclePathFollower restored = SaveAndReloadFollower();
     Expect.AreEqual(new LocalTargetInfo(destination), restored.Destination);
-    using ScopedFieldRollback<VehiclePathFollower, IPathFinder<PathSettings, Path>> restoreFinder =
+    using ScopedFieldRollback<VehiclePathFollower, IPathFinder<PathSettings>> restoreFinder =
       new(restored, "pathFinder", pathFinder);
     restored.TryResumePathingAfterLoading();
     restored.PatherTick();
@@ -654,7 +654,7 @@ internal sealed class Test_VehiclePawn_PathFollower
     }
   }
 
-  private sealed class StraightPathFinder : IPathFinder<PathSettings, Path>
+  private sealed class StraightPathFinder : IPathFinder<PathSettings>
   {
     public bool CompleteRequests { get; set; } = true;
 
@@ -676,14 +676,14 @@ internal sealed class Test_VehiclePawn_PathFollower
       return path;
     }
 
-    public IPathPromise<Path> RequestPath(Path.Node start, Path.Node end, PathSettings context)
+    public IPathPromise RequestPath(Path.Node start, Path.Node end, PathSettings context)
     {
       LastRequest = new PathResult(FindPath(start, end, context), CompleteRequests);
       return LastRequest;
     }
   }
 
-  private sealed class PathResult(Path path, bool completed) : IPathPromise<Path>
+  private sealed class PathResult(Path path, bool completed) : IPathPromise
   {
     public bool IsCompleted => completed;
 

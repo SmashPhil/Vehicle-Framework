@@ -8,7 +8,7 @@ namespace CoreLib.PathFinding;
 /// resolved to a <see cref="Path"/>, or canceled.
 /// </summary>
 [PublicAPI]
-public interface IPathPromise<out TPath> : IDisposable
+public interface IPathPromise : IDisposable
 {
   /// <summary>
   /// Gets a value indicating whether the pathfinding operation has completed.
@@ -19,7 +19,7 @@ public interface IPathPromise<out TPath> : IDisposable
   /// Gets the resolved <see cref="Path"/> for this operation.
   /// </summary>
   /// <returns>The completed path.</returns>
-  TPath GetPath();
+  Path GetPath();
 
   /// <summary>
   /// Cancels the pathfinding operation.

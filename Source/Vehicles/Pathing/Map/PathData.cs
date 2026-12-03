@@ -52,7 +52,7 @@ public sealed class PathDataContainer : IDisposable
     }
   }
 
-  public void GenerateAllPathData(IPathGridCalculator calculator, [CanBeNull] IPathFinder<PathSettings, Path> pathFinder = null)
+  public void GenerateAllPathData(IPathGridCalculator calculator, [CanBeNull] IPathFinder<PathSettings> pathFinder = null)
   {
     // All vehicles need path data (even aerial vehicles for landing)
     foreach (VehicleDef vehicleDef in vehicleDefs)
@@ -62,7 +62,7 @@ public sealed class PathDataContainer : IDisposable
   }
 
   private PathData CreatePathData(IPathGridCalculator calculator, VehicleDef vehicleDef,
-    [CanBeNull] IPathFinder<PathSettings, Path> pathFinder)
+    [CanBeNull] IPathFinder<PathSettings> pathFinder)
   {
     PathData pathData;
     using (new ScopedRollback<VehicleDef>(ref buildingFor, vehicleDef))

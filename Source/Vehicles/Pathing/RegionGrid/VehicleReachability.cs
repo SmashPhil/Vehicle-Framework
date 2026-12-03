@@ -20,10 +20,10 @@ public sealed class VehicleReachability : VehicleGridManager
   private ChunkSearch chunkSearch;
   private VehiclePathGrid pathGrid;
   private VehicleRegionGridManager regionGridManager;
-  private IPathFinder<PathSettings, Path> pathFinder;
+  private IPathFinder<PathSettings> pathFinder;
 
   internal VehicleReachability(IPathingManager pathing, VehicleDef createdFor,
-    [CanBeNull] IPathFinder<PathSettings, Path> pathFinder) : base(pathing, createdFor)
+    [CanBeNull] IPathFinder<PathSettings> pathFinder) : base(pathing, createdFor)
   {
     cache = new VehicleReachabilityCache();
     this.pathFinder = pathFinder;
