@@ -11,7 +11,7 @@ namespace CoreLib.Collections.Concurrent;
 /// </summary>
 /// <typeparam name="T">The type of item stored.</typeparam>
 [PublicAPI]
-public sealed class ConcurrentBuffer<T> : IEnumerable<T>
+public sealed class ConcurrentBuffer<T> : ICollection<T>
 {
   private int version;
   private int head;
@@ -35,6 +35,57 @@ public sealed class ConcurrentBuffer<T> : IEnumerable<T>
   /// Gets the maximum number of items the buffer can hold.
   /// </summary>
   public int Capacity => items.Length;
+
+  /// <summary>
+  /// Gets whether the buffer is read-only.
+  /// </summary>
+  public bool IsReadOnly => false;
+
+  /// <summary>
+  /// Searches all slots in the buffer for the given item.
+  /// </summary>
+  /// <param name="item">The item to find.</param>
+  /// <returns><see langword="true"/> if found; otherwise, <see langword="false"/>.</returns>
+  public bool Contains(T item)
+  {
+    return items.Contains(item);
+  }
+
+  /// <summary>
+  /// Adds an item to the buffer.
+  /// </summary>
+  /// <param name="item">The item to add.</param>
+  /// <exception cref="IndexOutOfRangeException">The buffer is full.</exception>
+  public void Add(T item)
+  {
+    if (!TryAdd(item))
+      throw new IndexOutOfRangeException("Adding item to buffer which is full");
+  }
+
+  /// <summary>
+  /// Copies all slots in the buffer to the given array.
+  /// </summary>
+  /// <param name="array">The array to copy to.</param>
+  /// <param name="arrayIndex">The index at which copying starts.</param>
+  public void CopyTo(T[] array, int arrayIndex)
+  {
+    items.CopyTo(array, arrayIndex);
+  }
+
+  /// <summary>
+  /// Clears the first slot containing the given item. The item count stays the same.
+  /// </summary>
+  /// <param name="item">The item to remove.</param>
+  /// <returns><see langword="true"/> if found; otherwise, <see langword="false"/>.</returns>
+  public bool Remove(T item)
+  {
+    int index = items.IndexOf(item);
+    if (index >= 0)
+    {
+      items[index] = default;
+    }
+    return index >= 0;
+  }
 
   /// <summary>
   /// Attempts to add an item to the buffer.

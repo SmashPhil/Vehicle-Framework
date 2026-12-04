@@ -21,6 +21,67 @@ internal class Test_ConcurrentBuffer
   }
 
   [Test]
+  private void AddAtCapacity()
+  {
+    ConcurrentBuffer<int> buffer = new(1);
+
+    Expect.IsFalse(buffer.IsReadOnly);
+    buffer.Add(10);
+    Expect.AreEqual(1, buffer.Count);
+    Expect.Throws<IndexOutOfRangeException>(() => buffer.Add(20));
+    Expect.AreEqual(1, buffer.Count);
+    Expect.IsTrue(buffer.Contains(10));
+  }
+
+  [Test]
+  private void Contains()
+  {
+    ConcurrentBuffer<int> buffer = new(2)
+    {
+      10
+    };
+    Expect.IsTrue(buffer.Contains(10));
+    Expect.IsFalse(buffer.Contains(20));
+  }
+
+  [Test]
+  private void CopyTo()
+  {
+    ConcurrentBuffer<int> buffer = new(3)
+    {
+      10,
+      20
+    };
+    int[] copy = [-1, -1, -1, -1, -1];
+
+    buffer.CopyTo(copy, 1);
+
+    Expect.AreEqual(-1, copy[0]);
+    Expect.AreEqual(10, copy[1]);
+    Expect.AreEqual(20, copy[2]);
+    Expect.AreEqual(0, copy[3]);
+    Expect.AreEqual(-1, copy[4]);
+  }
+
+  [Test]
+  private void Remove()
+  {
+    ConcurrentBuffer<int> buffer = new(2)
+    {
+      10,
+      10
+    };
+
+    Expect.IsFalse(buffer.Remove(20));
+    Expect.IsTrue(buffer.Remove(10));
+    Expect.IsTrue(buffer.Contains(10));
+    Expect.IsTrue(buffer.Remove(10));
+    Expect.IsFalse(buffer.Contains(10));
+    Expect.IsFalse(buffer.Remove(10));
+    Expect.AreEqual(2, buffer.Count);
+  }
+
+  [Test]
   private void TryAddAtCapacity()
   {
     ConcurrentBuffer<int> buffer = new(2);
