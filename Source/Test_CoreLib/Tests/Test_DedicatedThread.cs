@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Threading;
+using System.Threading.Tasks;
 using CoreLib.Performance;
 using DevTools.Testing;
 using UnityEngine.Assertions;
@@ -13,7 +14,7 @@ internal class Test_DedicatedThread
 {
   private const int ThreadJoinTimeout = 5000;
   private const int WaitTime = 1000;
-  private const int ItemWorkMS = WaitTime / 10;
+  private const int ItemWorkMs = WaitTime / 10;
 
   private DedicatedThread dedicatedThread;
   private ManualResetEventSlim resetEvent;
@@ -28,12 +29,12 @@ internal class Test_DedicatedThread
   [TearDown]
   private void DisposeThread()
   {
-    if (!dedicatedThread.IsTerminated)
+    if (dedicatedThread != null && ThreadManager.GetThread(dedicatedThread.id) == dedicatedThread)
     {
-      dedicatedThread.Release();
+      ThreadManager.ReleaseAndJoin(dedicatedThread);
     }
     dedicatedThread = null;
-    resetEvent.Dispose();
+    resetEvent?.Dispose();
     resetEvent = null;
   }
 
@@ -49,7 +50,7 @@ internal class Test_DedicatedThread
     // That means signaling the thread to resume execution, but then wait for us to finish testing.
     AsyncLongOperationAction pollingOp = AsyncPool<AsyncLongOperationAction>.Get();
     pollingOp.OnValidate += () => !resetEvent.WaitHandle.SafeWaitHandle.IsClosed;
-    pollingOp.OnInvoke += () => SleepThread(ItemWorkMS, resetEvent: resetEvent);
+    pollingOp.OnInvoke += () => SleepThread(ItemWorkMs, resetEvent: resetEvent);
     dedicatedThread.Enqueue(pollingOp);
 
     Expect.IsTrue(resetEvent.Wait(TimeSpan.FromMilliseconds(WaitTime)),
@@ -74,23 +75,45 @@ internal class Test_DedicatedThread
     Assert.IsTrue(dedicatedThread.IsSuspended);
     Expect.Throws<InvalidOperationException>(() => dedicatedThread.Enqueue(null));
     dedicatedThread.Unsuspend();
-    // It will take a cycle or two for the thread to jump back to the top of the execution loop and reset.
-    // For testing purposes (and to avoid any potential race conditions) we can busy wait those few cycles.
-    SpinWait sw = new();
-    while (!dedicatedThread.IsBlocked)
-    {
-      sw.SpinOnce();
-    }
+    Assert.IsTrue(SpinWait.SpinUntil(() => dedicatedThread.IsBlocked, WaitTime),
+      "Thread did not become idle after unsuspending.");
 
     Expect.AreEqual(dedicatedThread.QueueCount, 0);
-    Assert.IsTrue(dedicatedThread.IsBlocked);
     Assert.IsFalse(dedicatedThread.IsSuspended);
     // Does nothing since we've already unsuspended the thread.
     dedicatedThread.Unsuspend();
     ThreadManager.ReleaseAndJoin(dedicatedThread);
     Assert.IsTrue(dedicatedThread.IsTerminated);
     Expect.Throws<InvalidOperationException>(dedicatedThread.Unsuspend);
-    dedicatedThread = ThreadManager.CreateNew();
+  }
+
+  [Test]
+  private void WaitIfSuspending()
+  {
+    Task suspension = null;
+    VerifyWaitForTransition(() =>
+    {
+      suspension = Task.Run(dedicatedThread.Suspend);
+      Assert.IsTrue(SpinWait.SpinUntil(
+        () => dedicatedThread.State == DedicatedThread.ThreadState.Suspending, WaitTime),
+        "Thread did not start suspending.");
+    }, dedicatedThread.WaitIfSuspending, DedicatedThread.ThreadState.Suspended);
+
+    Assert.IsTrue(suspension.Wait(ThreadJoinTimeout), "Suspend did not return.");
+    Expect.IsTrue(Task.Run(dedicatedThread.WaitIfSuspending).Wait(WaitTime),
+      "Wait should return when the thread is already suspended.");
+    dedicatedThread.Unsuspend();
+  }
+
+  [Test]
+  private void WaitIfTerminating()
+  {
+    VerifyWaitForTransition(dedicatedThread.Stop, dedicatedThread.WaitIfTerminating,
+      DedicatedThread.ThreadState.Terminated);
+
+    Expect.IsFalse(dedicatedThread.thread.IsAlive, "Wait should join the dedicated thread.");
+    Expect.IsTrue(Task.Run(dedicatedThread.WaitIfTerminating).Wait(WaitTime),
+      "Wait should return when the thread is already terminated.");
   }
 
   [Test, ExecutionPriority(Priority.BelowNormal)]
@@ -111,7 +134,6 @@ internal class Test_DedicatedThread
 
     Expect.AreEqual(dedicatedThread.QueueCount, 0, "Stop Gracefully Queue Empty");
     Expect.IsTrue(dedicatedThread.IsTerminated, "Stop Gracefully Terminated");
-    dedicatedThread.Release();
   }
 
   [Test, ExecutionPriority(Priority.Last)]
@@ -130,7 +152,6 @@ internal class Test_DedicatedThread
 
     Expect.IsTrue(dedicatedThread.QueueCount > 0, "Stop Immediately Queue Not Empty");
     Expect.IsTrue(dedicatedThread.IsTerminated, "Stop Immediately Terminated");
-    dedicatedThread.Release();
   }
 
   [Test]
@@ -142,10 +163,6 @@ internal class Test_DedicatedThread
     _ = ThreadManager.GetOrCreateShared(SharedThreadId);
     _ = ThreadManager.GetOrCreateShared(SharedThreadId);
     DedicatedThread suspendedThread = ThreadManager.GetOrCreateShared(SharedThreadId);
-    // Will take a hundred microseconds to spin up the thread, we must wait until then.
-    SpinWait sw = new();
-    while (suspendedThread.State == DedicatedThread.ThreadState.Uninitialized)
-      sw.SpinOnce();
     suspendedThread.Suspend();
     Assert.IsTrue(suspendedThread.IsSuspended);
 
@@ -157,19 +174,61 @@ internal class Test_DedicatedThread
     Expect.IsTrue(ThreadManager.AllThreadsTerminated, "Threads terminated.");
   }
 
+  private void VerifyWaitForTransition(Action startTransition, Action waitForTransition,
+    DedicatedThread.ThreadState expectedState)
+  {
+    Assert.IsTrue(Task.Run(waitForTransition).Wait(WaitTime),
+      "Wait should return before a transition is requested.");
+
+    TaskCompletionSource<bool> workStarted = new();
+    TaskCompletionSource<bool> releaseWork = new();
+    AsyncLongOperationAction workOp = AsyncPool<AsyncLongOperationAction>.Get();
+    workOp.OnInvoke += () =>
+    {
+      workStarted.SetResult(true);
+      releaseWork.Task.GetAwaiter().GetResult();
+    };
+    dedicatedThread.Enqueue(workOp);
+
+    Task<DedicatedThread.ThreadState> wait = new(() =>
+    {
+      waitForTransition();
+      return dedicatedThread.State;
+    });
+    Thread waiter = new(wait.RunSynchronously) { IsBackground = true };
+    try
+    {
+      Assert.IsTrue(workStarted.Task.Wait(WaitTime), "Thread did not start processing work.");
+      startTransition();
+      waiter.Start();
+      // Keep the action in progress until the caller blocks or returns early.
+      Expect.IsTrue(SpinWait.SpinUntil(() => !waiter.IsAlive ||
+        (waiter.ThreadState & ThreadState.WaitSleepJoin) != 0, WaitTime),
+        "Caller did not start waiting for the transition.");
+      Expect.IsTrue(waiter.IsAlive, "Wait returned before the action finished.");
+    }
+    finally
+    {
+      releaseWork.SetResult(true);
+    }
+
+    Assert.IsTrue(waiter.Join(ThreadJoinTimeout), "Wait did not return after the action finished.");
+    Expect.AreEqual(expectedState, wait.GetAwaiter().GetResult());
+  }
+
   private static void EnqueueWorkItems(DedicatedThread thread, ManualResetEventSlim resetEvent)
   {
     AsyncLongOperationAction workOp;
     for (int i = 0; i < 3; i++)
     {
       workOp = AsyncPool<AsyncLongOperationAction>.Get();
-      workOp.OnInvoke += () => SleepThread(ItemWorkMS);
+      workOp.OnInvoke += () => SleepThread(ItemWorkMs);
       thread.EnqueueSilently(workOp);
     }
 
     // Set wait handle in the last one so we can resume test execution
     workOp = AsyncPool<AsyncLongOperationAction>.Get();
-    workOp.OnInvoke += () => SleepThread(ItemWorkMS, resetEvent: resetEvent);
+    workOp.OnInvoke += () => SleepThread(ItemWorkMs, resetEvent: resetEvent);
     thread.EnqueueSilently(workOp);
   }
 
