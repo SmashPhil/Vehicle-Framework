@@ -1,33 +1,29 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Reflection;
-using System.Text;
-using System.Threading.Tasks;
-using HarmonyLib;
+﻿using HarmonyLib;
+using JetBrains.Annotations;
 using Verse;
 
-namespace SmashTools
+namespace SmashTools;
+
+[PublicAPI]
+public static class Ext_Messages
 {
-  public static class Ext_Messages
+  /// <summary>
+  /// See <see cref="Verse.Message.DefaultMessageLifespan"/>
+  /// </summary>
+  private const float DefaultMessageLifespan = 13;
+
+  private static readonly AccessTools.FieldRef<Message, float> messageStartingTime;
+
+  static Ext_Messages()
   {
-    // Message.DefaultMessageLifespan
-    private const float DefaultMessageLifespan = 13;
+    messageStartingTime = AccessTools.FieldRefAccess<float>(typeof(Message), "startingTime");
+  }
 
-    private static readonly FieldInfo messageStartingTime;
-
-    
-    static Ext_Messages()
-    {
-      messageStartingTime = AccessTools.Field(typeof(Message), "startingTime");
-    }
-
-    public static void Message(string text, MessageTypeDef messageTypeDef, float time = DefaultMessageLifespan, 
-      bool historical = true)
-    {
-      Message message = new(text.CapitalizeFirst(), messageTypeDef);
-      messageStartingTime.SetValue(message, RealTime.LastRealTime - (DefaultMessageLifespan - time));
-      Messages.Message(message, historical: historical);
-    }
+  public static void Message(string text, MessageTypeDef messageTypeDef, float time = DefaultMessageLifespan,
+    bool historical = true)
+  {
+    Message message = new(text.CapitalizeFirst(), messageTypeDef);
+    messageStartingTime.Invoke(message) = RealTime.LastRealTime - DefaultMessageLifespan - time;
+    Messages.Message(message, historical: historical);
   }
 }

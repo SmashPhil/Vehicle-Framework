@@ -56,7 +56,6 @@ internal static class DebugActions
     static void FlashPathCostsFor(VehicleDef vehicleDef)
     {
       SoundDefOf.Click.PlayOneShotOnCamera();
-      SoundDefOf.Click.PlayOneShotOnCamera();
       if (Find.CurrentMap is Map map)
       {
         if (vehicleDef == null)
