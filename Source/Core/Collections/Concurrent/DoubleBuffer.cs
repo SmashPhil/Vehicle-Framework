@@ -9,7 +9,7 @@ public sealed class DoubleBuffer<T> : IDisposable
   private T a;
   private T b;
 
-  private bool front;
+  private volatile bool front;
 
   public DoubleBuffer([NotNull] T a, [NotNull] T b)
   {
