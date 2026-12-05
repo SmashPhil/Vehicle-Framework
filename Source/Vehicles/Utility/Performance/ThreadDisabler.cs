@@ -20,17 +20,26 @@ public sealed class ThreadDisabler : IDisposable
 
   public ThreadDisabler()
   {
-    // Need to disable from main thread, Find.Maps is not thread safe
     Assert.IsTrue(LongEventUtils.InMainOrEventThread);
-
     foreach (Map map in Find.Maps)
     {
-      VehiclePathingSystem mapping = map.GetCachedMapComponent<VehiclePathingSystem>();
-      if (mapping.ThreadAlive)
-      {
-        threadStates[map] = !mapping.dedicatedThread.IsSuspended;
-        mapping.dedicatedThread.Suspend();
-      }
+      SuspendFor(map);
+    }
+  }
+
+  public ThreadDisabler(Map map)
+  {
+    Assert.IsTrue(LongEventUtils.InMainOrEventThread);
+    SuspendFor(map);
+  }
+
+  private void SuspendFor(Map map)
+  {
+    VehiclePathingSystem pathing = map.GetCachedMapComponent<VehiclePathingSystem>();
+    if (pathing.ThreadAlive)
+    {
+      threadStates[map] = !pathing.dedicatedThread.IsSuspended;
+      pathing.dedicatedThread.Suspend();
     }
   }
 
@@ -41,10 +50,10 @@ public sealed class ThreadDisabler : IDisposable
 
     foreach (Map map in Find.Maps)
     {
-      VehiclePathingSystem mapping = map.GetCachedMapComponent<VehiclePathingSystem>();
-      if (mapping.ThreadAlive && threadStates.TryGetValue(map, out bool wasActive) && wasActive)
+      VehiclePathingSystem pathing = map.GetCachedMapComponent<VehiclePathingSystem>();
+      if (pathing.ThreadAlive && threadStates.TryGetValue(map, out bool wasActive) && wasActive)
       {
-        mapping.dedicatedThread.Unsuspend();
+        pathing.dedicatedThread.Unsuspend();
       }
     }
   }
