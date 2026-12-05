@@ -450,6 +450,23 @@ internal sealed class Test_VehiclePawn_PathFollower
     Expect.ReferencesAreEqual(wall, Follower.BuildingBlockingNextPathCell());
   }
 
+  [Test, TestCategory(TestCategoryNames.TickBehavior)]
+  [TestDescription("The follower does not enter a path cell after an impassable building appears on it.")]
+  [ErrorsAllowed("entering .* which is impassable")]
+  private void DoesNotEnterWallBuiltAcrossActivePath()
+  {
+    StartFollowingPath();
+    IntVec3 blocked = Follower.nextCell;
+    Assert.AreNotEqual(Vehicle.Position, blocked);
+    using ScopeEntity wall = new(SpawnWall(blocked));
+    Assert.IsFalse(Vehicle.DrivableFast(blocked));
+    Assert.IsTrue(Vehicle.CanTraverseTerrainAt(blocked));
+
+    TickUntil(() => Vehicle.Position == blocked || !Follower.Moving);
+
+    Expect.AreNotEqual(blocked, Vehicle.Position);
+  }
+
   [Test]
   [TestDescription("Checking recovery on a drivable cell leaves the vehicle in place.")]
   private void RecoverFromWalkablePosition()

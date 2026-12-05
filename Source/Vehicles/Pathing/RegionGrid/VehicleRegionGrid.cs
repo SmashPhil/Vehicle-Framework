@@ -1,8 +1,12 @@
-﻿using SmashTools;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using CoreLib;
+using CoreLib.Collections.Concurrent;
+using CoreLib.Performance;
+using SmashTools;
 using UnityEngine.Assertions;
 using Verse;
 
@@ -17,6 +21,10 @@ public sealed class VehicleRegionGrid : VehicleGridManager
 
   private readonly ThreadLocal<HashSet<VehicleRegion>> allRegionsYielded = new(() => []);
 
+  private readonly ParallelOptions options;
+  private readonly HashSet<VehicleRegion> mergedRegions = [];
+  private readonly ConcurrentBuffer<HashSet<VehicleRegion>> regionsByRange;
+
   // Thread safe - Only used inside UpdateClean
   private int curCleanIndex;
 
@@ -30,6 +38,11 @@ public sealed class VehicleRegionGrid : VehicleGridManager
     createdFor)
   {
     Source = source;
+    int mapSize = map.cellIndices.NumGridCells;
+    int batchSize = Math.Max(1, mapSize / (Environment.ProcessorCount * 3));
+    int rangeCount = 1 + (mapSize - 1) / batchSize;
+    regionsByRange = new ConcurrentBuffer<HashSet<VehicleRegion>>(rangeCount);
+    options = new ParallelOptions { MaxDegreeOfParallelism = Math.Min(rangeCount, Environment.ProcessorCount) };
   }
 
   /// <summary>
@@ -96,29 +109,39 @@ public sealed class VehicleRegionGrid : VehicleGridManager
   {
     if (regionUpdater is { Enabled: false } or null)
       return;
-    Assert.IsTrue(allRegionsYielded.Value.Count == 0);
-    try
+
+    // NOTE: TPL comes out ahead in benchmarks vs. waylith jobs. It could be the way work is batched,
+    // and the difference isn't much, but it's noticable enough. (10~15us difference)
+    using ClearOnDispose<VehicleRegion> clearMerged = new(mergedRegions);
+    using ClearOnDispose<HashSet<VehicleRegion>> clearBuffer = new(regionsByRange);
+    Parallel.ForEach(Partitioner.Create(0, map.cellIndices.NumGridCells), options, range =>
     {
-      Parallel.ForEach(Partitioner.Create(0, map.cellIndices.NumGridCells), 
-        (range, _) =>
+      HashSet<VehicleRegion> localRegions = AsyncPool<HashSet<VehicleRegion>>.Get();
+      for (int i = range.Item1; i < range.Item2; i++)
+      {
+        VehicleRegion region = GetRegionAt(i);
+        if (region is { IsPublished: true })
         {
-          for (int i = range.Item1; i < range.Item2; i++)
-          {
-            VehicleRegion region = GetRegionAt(i);
-            if (region is { valid: true } && allRegionsYielded.Value.Add(region))
-            {
-              regions.Add(region);
-            }
-          }
-        });
-    }
-    finally
+          localRegions.Add(region);
+        }
+      }
+      regionsByRange.Add(localRegions);
+    });
+    foreach (HashSet<VehicleRegion> localRegions in regionsByRange)
     {
-      allRegionsYielded.Value.Clear();
+      foreach (VehicleRegion region in localRegions)
+      {
+        if (mergedRegions.Add(region))
+        {
+          regions.Add(region);
+        }
+      }
+      localRegions.Clear();
+      AsyncPool<HashSet<VehicleRegion>>.Return(localRegions);
     }
   }
 
-  public void Release()
+  internal void Release()
   {
     regionGrid = null;
     allRooms.Clear();
@@ -155,7 +178,7 @@ public sealed class VehicleRegionGrid : VehicleGridManager
     }
 
     VehicleRegion region = GetRegionAt(cell);
-    return region is { valid: true } ? region : null;
+    return region is { IsPublished: true } ? region : null;
   }
 
   /// <summary>
@@ -173,7 +196,8 @@ public sealed class VehicleRegionGrid : VehicleGridManager
   public VehicleRegion GetRegionAt(int index)
   {
     // regionGrid will be null if region set has been suspended from updating
-    return regionGrid?[index];
+    VehicleRegion[] grid = regionGrid;
+    return grid == null ? null : Volatile.Read(ref grid[index]);
   }
 
   /// <summary>
@@ -228,7 +252,7 @@ public sealed class VehicleRegionGrid : VehicleGridManager
       if (region is { valid: false })
       {
         Trace.Fail("Cleaning region which should have already been returned to pool.");
-        SetRegionAt(curCleanIndex, null);
+        SetRegionAt(curCleanIndex, region: null);
       }
       curCleanIndex++;
     }

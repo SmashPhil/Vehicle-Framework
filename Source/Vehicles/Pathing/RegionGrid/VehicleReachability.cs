@@ -36,11 +36,30 @@ public sealed class VehicleReachability : VehicleGridManager
 
   public override void PostInit()
   {
+    chunkSearch = new ChunkSearch(pathing, createdFor, cache);
+    CacheOwnerGrids();
+  }
+
+  protected internal override void ChangeOwner(VehicleDef vehicleDef)
+  {
+    RemoveOwnerGrids();
+    base.ChangeOwner(vehicleDef);
+    CacheOwnerGrids();
+    chunkSearch.SetOwner(createdFor);
+  }
+
+  private void CacheOwnerGrids()
+  {
     pathGrid = pathing.GetPathGrid(createdFor);
     pathGrid.OnWalkabilityChanged += ClearCache;
 
     regionGridManager = pathing.GetRegionGridManager(createdFor);
-    chunkSearch = new ChunkSearch(pathing, createdFor, cache);
+  }
+
+  private void RemoveOwnerGrids()
+  {
+    ClearCache();
+    pathGrid.OnWalkabilityChanged -= ClearCache;
   }
 
   // TODO 1.8 - Can be optimized, this triggers for the full map for RecalcAll

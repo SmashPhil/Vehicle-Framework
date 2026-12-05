@@ -1,8 +1,10 @@
 ﻿using System.Collections.Generic;
+using System.Threading;
 using CoreLib;
 using SmashTools;
 using SmashTools.Performance;
 using UnityEngine;
+using UnityEngine.Assertions;
 using Verse;
 
 namespace Vehicles;
@@ -12,6 +14,7 @@ namespace Vehicles;
 /// </summary>
 public class VehicleRegionAndRoomUpdater : VehicleGridManager
 {
+  private readonly Lock rebuildLock;
   private readonly List<VehicleRegion> newRegions = [];
   private readonly List<VehicleRegion> currentRegionGroup = [];
 
@@ -21,27 +24,33 @@ public class VehicleRegionAndRoomUpdater : VehicleGridManager
 
   private VehiclePathGrid pathGrid;
   private VehicleRegionGridManager regionGridManager;
+  private volatile bool initialized;
+  private volatile bool updatingRegion;
+  private int state = (int)GridState.Disabled;
 
   public VehicleRegionAndRoomUpdater(IPathingManager pathing, VehicleDef createdFor,
     VehicleRegionDirtyer regionDirtyer) : base(pathing, createdFor)
   {
     this.regionDirtyer = regionDirtyer;
+    rebuildLock = regionDirtyer.GraphLock;
   }
 
   /// <summary>
   /// Updater has been initialized
   /// </summary>
-  public bool Initialized { get; private set; }
+  public bool Initialized => initialized;
 
   /// <summary>
   /// Updater is currently updating dirty regions
   /// </summary>
-  public bool UpdatingRegion { get; private set; }
+  public bool UpdatingRegion => updatingRegion;
 
   /// <summary>
   /// Updater has finished initial build
   /// </summary>
-  public bool Enabled { get; private set; }
+  public bool Enabled => State is GridState.Enabled;
+
+  public GridState State => (GridState)Volatile.Read(ref state);
 
   /// <summary>
   /// Anything in RegionGrid that needs to be rebuilt
@@ -69,32 +78,42 @@ public class VehicleRegionAndRoomUpdater : VehicleGridManager
     pathGrid = pathing.GetPathGrid(createdFor);
   }
 
-  public void Init()
+  internal void Init()
   {
-    if (!pathGrid.Enabled &&
-      !pathing.GridOwners.TryForfeitOwnership(createdFor))
+    lock (rebuildLock)
     {
-      Trace.Fail("Trying to initialize region grids with no vehicle to claim ownership.");
-      return;
+      if (State is not GridState.Disabled)
+      {
+        Trace.Fail("Initializing region and room updater outside of idle state.");
+        return;
+      }
+      if (!pathGrid.Enabled && !pathing.GridOwners.TryForfeitOwnership(createdFor))
+      {
+        Trace.Fail("Trying to initialize region grids with no vehicle to claim ownership.");
+        return;
+      }
+
+      regionGridManager.Init(this);
+      Volatile.Write(ref state, (int)GridState.Enabled);
     }
-
-    Enabled = true;
-    regionGridManager.Init(this);
   }
 
-  public void Release()
+  internal void Release()
   {
-    Initialized = false;
-    Enabled = false;
-    regionGridManager.Release();
+    lock (rebuildLock)
+    {
+      initialized = false;
+      regionGridManager.Release();
+      Volatile.Write(ref state, (int)GridState.Disabled);
+    }
   }
 
-  /// <summary>
-  /// Should only be called for map generation so spawn events don't attempt to rebuild regions. 
-  /// </summary>
-  public void Disable()
+  internal void SetIdle()
   {
-    Enabled = false;
+    Assert.IsTrue(LongEventUtils.InMainOrEventThread);
+    // We should only 'downgrade' states, i.e. Enabled -> Idle -> Disabled, so a disabled state should not
+    // be able to shift 'up' to an idle state, which would allow generating the region grid on-demand.
+    Interlocked.CompareExchange(ref state, (int)GridState.Idle, (int)GridState.Enabled);
   }
 
   /// <summary>
@@ -102,15 +121,18 @@ public class VehicleRegionAndRoomUpdater : VehicleGridManager
   /// </summary>
   public void RebuildAllVehicleRegions()
   {
-    if (!Enabled)
+    lock (rebuildLock)
     {
-      Log.Warning(
-        $"Called RebuildAllVehicleRegions but VehicleRegionAndRoomUpdater is disabled. " +
-        $"VehicleRegions won't be rebuilt. StackTrace: {StackTraceUtility.ExtractStackTrace()}");
-    }
+      if (!Enabled)
+      {
+        Log.Warning(
+          $"Called RebuildAllVehicleRegions but VehicleRegionAndRoomUpdater is disabled. " +
+          $"VehicleRegions won't be rebuilt. StackTrace: {StackTraceUtility.ExtractStackTrace()}");
+        return;
+      }
 
-    regionDirtyer.SetAllDirty();
-    TryRebuildVehicleRegions();
+      RebuildRegions(rebuildAll: true, clean: false);
+    }
   }
 
   /// <summary>
@@ -118,36 +140,62 @@ public class VehicleRegionAndRoomUpdater : VehicleGridManager
   /// </summary>
   public void TryRebuildVehicleRegions()
   {
-    if (UpdatingRegion || !Enabled)
-      return;
+    TryRebuildVehicleRegions(clean: false);
+  }
 
-    UpdatingRegion = true;
-    if (!Initialized)
-    {
-      regionDirtyer.SetAllDirty();
-    }
-    else if (!regionDirtyer.AnyDirty)
-    {
-      UpdatingRegion = false;
+  internal void TryRebuildVehicleRegions(bool clean)
+  {
+    if (!rebuildLock.TryEnter())
       return;
-    }
 
     try
     {
-      RegenerateNewVehicleRegions();
-      CreateOrUpdateVehicleRooms();
+      RebuildRegions(rebuildAll: false, clean);
     }
     finally
     {
-      Initialized = true;
-      UpdatingRegion = false;
+      rebuildLock.Exit();
+    }
+  }
+
+  private void RebuildRegions(bool rebuildAll, bool clean)
+  {
+    if (UpdatingRegion || !Enabled || (!rebuildAll && Initialized && !regionDirtyer.AnyDirty))
+      return;
+
+    updatingRegion = true;
+    try
+    {
+      if (clean)
+      {
+        foreach (RegionGridType gridType in VehicleRegionGridManager.AllGridTypes)
+        {
+          regionGridManager[gridType].UpdateClean();
+        }
+      }
+      if (rebuildAll || !Initialized)
+      {
+        regionDirtyer.SetAllDirty();
+      }
+
+      RegenerateNewVehicleRegions();
+      CreateOrUpdateVehicleRooms();
+      foreach (VehicleRegion region in newRegions)
+      {
+        if (region.Room != null)
+          region.Publish();
+      }
+      initialized = true;
+    }
+    finally
+    {
+      updatingRegion = false;
     }
   }
 
   /// <summary>
   /// Generate regions with dirty cells
   /// </summary>
-  [Profile]
   private void RegenerateNewVehicleRegions()
   {
     newRegions.Clear();
@@ -157,7 +205,6 @@ public class VehicleRegionAndRoomUpdater : VehicleGridManager
   /// <summary>
   /// Update procedure for Rooms associated with Vehicle based regions
   /// </summary>
-  [Profile]
   private void CreateOrUpdateVehicleRooms()
   {
     using ClearOnDispose<VehicleRoom> cod = new(reusedOldRooms);
@@ -210,7 +257,7 @@ public class VehicleRegionAndRoomUpdater : VehicleGridManager
 
         VehicleRoom portalRoom = VehicleRoom.MakeNew(pathing, createdFor, firstRegion.GridType);
         firstRegion.Room = portalRoom;
-        return;
+        continue;
       }
 
       VehicleRoom room = FindCurrentRegionGroupNeighborWithMostRegions(out bool multipleOldNeighborRooms);
@@ -284,5 +331,12 @@ public class VehicleRegionAndRoomUpdater : VehicleGridManager
       }
     }
     return room;
+  }
+
+  public enum GridState
+  {
+    Disabled,
+    Idle,
+    Enabled,
   }
 }

@@ -18,6 +18,7 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
 
   private readonly IPathGridCalculator calculator;
   private NativeArray<int> costGrid;
+  private volatile bool enabled;
 
   /// <summary>
   /// Emits when the path grid is about to recalculate the path cost of a cell and update the path grid array.
@@ -40,7 +41,7 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
     costGrid = new NativeArray<int>(pathing.Map.cellIndices.NumGridCells, Allocator.Persistent);
   }
 
-  public bool Enabled { get; private set; }
+  public bool Enabled => enabled;
 
   GridDebouncer IGridDebouncerSource.ActiveDebouncer { set => GridDebouncer = value; }
 
@@ -58,7 +59,7 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
 
   internal void Release()
   {
-    Enabled = false;
+    enabled = false;
   }
 
   /// <summary>
@@ -121,7 +122,10 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
 
   void IGridDebouncerSource.Execute(int index)
   {
-    RecalculatePerceivedPathCostAt(map.cellIndices[index]);
+    if (enabled)
+    {
+      ApplyPathCostAt(map.cellIndices[index]);
+    }
   }
 
   /// <summary>
@@ -146,7 +150,7 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
   public void RecalculatePerceivedPathCostAt(IntVec3 cell)
   {
     // PathGrid can get disabled while recalculating from another thread.
-    if (!cell.InBounds(map) || !Enabled)
+    if (!cell.InBounds(map) || !enabled)
       return;
 
     if (GridDebouncer != null)
@@ -155,6 +159,11 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
       return;
     }
 
+    ApplyPathCostAt(cell);
+  }
+
+  private void ApplyPathCostAt(IntVec3 cell)
+  {
     OnWritingToGrid?.Invoke();
     bool walkable = WalkableFast(cell);
     costGrid[map.cellIndices.CellToIndex(cell)] = CalculatedCostAt(cell);
@@ -171,12 +180,11 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
   /// </summary>
   public void RecalculateAllPerceivedPathCosts()
   {
-    Enabled = true;
-
     foreach (IntVec3 cell in map.AllCells)
     {
-      RecalculatePerceivedPathCostAt(cell);
+      ApplyPathCostAt(cell);
     }
+    enabled = true;
   }
 
   /// <summary>

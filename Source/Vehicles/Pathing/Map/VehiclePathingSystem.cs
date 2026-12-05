@@ -176,21 +176,30 @@ public sealed class VehiclePathingSystem : MapComponent, IDisposable, IPathingMa
       case GridDeferment.Lazy:
         break;
       case GridDeferment.Deferred:
+      {
         if ((grids & GridSelection.PathGrids) != 0)
         {
           deferredGridGeneration.GenerateAllPathGrids();
         }
-
         if ((grids & GridSelection.Regions) != 0)
         {
           deferredGridGeneration.GenerateAllRegionGrids();
         }
-
         break;
+      }
       case GridDeferment.Forced:
-        GeneratePathGrids();
-        GenerateRegionsParallel();
-        break;
+      {
+        using ThreadDisabler disabler = new(map);
+        if ((grids & GridSelection.PathGrids) != 0)
+        {
+          GeneratePathGrids();
+        }
+        if ((grids & GridSelection.Regions) != 0)
+        {
+          GenerateRegionsParallel();
+        }
+      }
+      break;
       default:
         throw new NotImplementedException();
     }
@@ -210,21 +219,20 @@ public sealed class VehiclePathingSystem : MapComponent, IDisposable, IPathingMa
 
   private void GenerateRegions()
   {
+    EnsureAllRegionsInitialized();
     int total = GridOwners.AllOwners.Length;
     for (int i = 0; i < total; i++)
     {
       VehicleDef vehicleDef = GridOwners.AllOwners[i];
       LongEventHandler.SetCurrentEventText($"{"VF_GeneratingRegions".Translate()} {i}/{total}");
-
-      PathData vehiclePathData = this[vehicleDef];
-      vehiclePathData.VehicleRegionAndRoomUpdater.Init();
-      vehiclePathData.VehicleRegionAndRoomUpdater.RebuildAllVehicleRegions();
+      GenerateRegionsFor(this[vehicleDef]);
     }
   }
 
   private void GenerateRegionsParallel()
   {
-    if (!GridOwners.AnyOwners) return;
+    if (!GridOwners.AnyOwners)
+      return;
 
     if (GridOwners.AllOwners.Length <= 3)
     {
@@ -234,15 +242,34 @@ public sealed class VehiclePathingSystem : MapComponent, IDisposable, IPathingMa
       return;
     }
 
-    DeepProfiler.Start("Vehicle Regions");
+    LongEventHandler.SetCurrentEventText("VF_GeneratingRegions".Translate());
+    EnsureAllRegionsInitialized();
     Parallel.ForEach(GridOwners.AllOwners, delegate (VehicleDef vehicleDef)
     {
-      LongEventHandler.SetCurrentEventText("VF_GeneratingRegions".Translate());
-      PathData vehiclePathData = this[vehicleDef];
-      vehiclePathData.VehicleRegionAndRoomUpdater.Init();
-      vehiclePathData.VehicleRegionAndRoomUpdater.RebuildAllVehicleRegions();
+      GenerateRegionsFor(this[vehicleDef]);
     });
-    DeepProfiler.End();
+  }
+
+  private void EnsureAllRegionsInitialized()
+  {
+    foreach (VehicleDef vehicleDef in GridOwners.AllOwners)
+    {
+      var updater = this[vehicleDef].VehicleRegionAndRoomUpdater;
+      if (updater.State is not VehicleRegionAndRoomUpdater.GridState.Disabled)
+      {
+        updater.Release();
+      }
+      updater.Init();
+    }
+  }
+
+  private static void GenerateRegionsFor(PathData pathData)
+  {
+    var updater = pathData.VehicleRegionAndRoomUpdater;
+    if (updater.Enabled)
+    {
+      updater.RebuildAllVehicleRegions();
+    }
   }
 
   /// <summary>
@@ -267,12 +294,13 @@ public sealed class VehiclePathingSystem : MapComponent, IDisposable, IPathingMa
     PathFinderManager?.Init();
   }
 
+  // TODO 1.8 - Set internal and change name
   public void DisableAllRegionUpdaters()
   {
     foreach (VehicleDef vehicleDef in GridOwners.AllOwners)
     {
       PathData pathData = this[vehicleDef];
-      pathData.VehicleRegionAndRoomUpdater.Disable();
+      pathData.VehicleRegionAndRoomUpdater.SetIdle();
     }
   }
 
@@ -428,11 +456,7 @@ public sealed class VehiclePathingSystem : MapComponent, IDisposable, IPathingMa
           // NOTE - This is not executed on the dedicated thread, I don't think this is necessary
           // anymore, but it needs further testing + a unit test to ensure no invalid regions are left
           // behind in the region grid.
-          foreach (RegionGridType gridType in VehicleRegionGridManager.AllGridTypes)
-          {
-            pathData.VehicleRegionGridManager[gridType].UpdateClean();
-          }
-          pathData.VehicleRegionAndRoomUpdater.TryRebuildVehicleRegions();
+          pathData.VehicleRegionAndRoomUpdater.TryRebuildVehicleRegions(clean: true);
         }
       }
 

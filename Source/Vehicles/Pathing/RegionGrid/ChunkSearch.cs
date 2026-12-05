@@ -12,6 +12,7 @@ public class ChunkSearch
 {
   private readonly IPathingManager pathing;
   private readonly Map map;
+
   [CanBeNull]
   private readonly VehicleReachabilityCache cache;
 
@@ -23,8 +24,6 @@ public class ChunkSearch
   private readonly List<VehicleRegion> startingRegions = [];
   private readonly List<VehicleRegion> destRegions = [];
 
-  private uint reachedIndex = 1;
-
   // TODO 1.8 - Remove
   public ChunkSearch(VehiclePathingSystem pathingSystem, VehicleDef vehicleDef,
     [CanBeNull] VehicleReachabilityCache cache)
@@ -32,9 +31,7 @@ public class ChunkSearch
     this.pathing = pathingSystem;
     map = pathing.Map;
     this.cache = cache;
-    createdFor = vehicleDef;
-    pathGrid = pathingSystem[createdFor].VehiclePathGrid;
-    regionGridManager = pathingSystem[createdFor].VehicleRegionGridManager;
+    SetOwner(vehicleDef);
   }
 
   public ChunkSearch(IPathingManager pathing, VehicleDef vehicleDef,
@@ -43,12 +40,17 @@ public class ChunkSearch
     this.pathing = pathing;
     map = pathing.Map;
     this.cache = cache;
+    SetOwner(vehicleDef);
+  }
+
+  public uint ReachedIndex { get; private set; }
+
+  internal void SetOwner(VehicleDef vehicleDef)
+  {
     createdFor = vehicleDef;
     pathGrid = pathing.GetPathGrid(createdFor);
     regionGridManager = pathing.GetRegionGridManager(createdFor);
   }
-
-  public uint ReachedIndex => reachedIndex;
 
   private void Reset()
   {
@@ -59,7 +61,7 @@ public class ChunkSearch
   private bool Prepare(in Data data)
   {
     Reset();
-    reachedIndex++;
+    ReachedIndex++;
 
     RegionGridType gridType = VehicleRegionGridManager.GetGridType(data.traverseParms);
     if (data.pathEndMode == PathEndMode.OnCell)
@@ -151,21 +153,22 @@ public class ChunkSearch
     if (GetCachedResult(data, out bool canReach))
       return canReach;
 
+    bool skippedUnpublishedRegion = false;
     while (openQueue.Count > 0)
     {
       VehicleRegion region = openQueue.Dequeue();
       using ListSnapshot<VehicleRegionLink> links = region.Links;
       foreach (VehicleRegionLink regionLink in links)
       {
-        if (RegionReachable(regionLink.regionA, data.traverseParms) ||
-            RegionReachable(regionLink.regionB, data.traverseParms))
+        if (RegionReachable(regionLink.regionA, data.traverseParms, ref skippedUnpublishedRegion) ||
+            RegionReachable(regionLink.regionB, data.traverseParms, ref skippedUnpublishedRegion))
         {
           return true;
         }
       }
     }
 
-    if (cache != null)
+    if (cache != null && !skippedUnpublishedRegion)
     {
       foreach (VehicleRegion startRegion in startingRegions)
       {
@@ -178,9 +181,19 @@ public class ChunkSearch
     return false;
   }
 
-  private bool RegionReachable(VehicleRegion linkedRegion, in TraverseParms traverseParms)
+  private bool RegionReachable(VehicleRegion linkedRegion, in TraverseParms traverseParms,
+    ref bool skippedUnpublishedRegion)
   {
-    if (linkedRegion is null || linkedRegion.reachedIndex == reachedIndex)
+    if (linkedRegion is null)
+      return false;
+
+    if (!linkedRegion.IsPublished)
+    {
+      skippedUnpublishedRegion = true;
+      return false;
+    }
+
+    if (linkedRegion.reachedIndex == ReachedIndex)
       return false;
 
     if (!linkedRegion.type.Passable() || !linkedRegion.Allows(traverseParms))
@@ -201,7 +214,7 @@ public class ChunkSearch
       return;
     }
 
-    if (region.reachedIndex == reachedIndex)
+    if (region.reachedIndex == ReachedIndex)
     {
       Log.ErrorOnce(
         $"VehicleRegion is already reached; you can't open it. VehicleRegion={region}",
@@ -210,7 +223,7 @@ public class ChunkSearch
     }
 
     openQueue.Enqueue(region);
-    region.reachedIndex = reachedIndex;
+    region.reachedIndex = ReachedIndex;
   }
 
   private void DetermineStartRegions(IntVec3 start, RegionGridType gridType)
@@ -231,7 +244,7 @@ public class ChunkSearch
         continue;
 
       VehicleRegion validRegionAt = regionGridManager[gridType].GetValidRegionAt(cell);
-      if (validRegionAt != null && validRegionAt.reachedIndex != reachedIndex)
+      if (validRegionAt != null && validRegionAt.reachedIndex != ReachedIndex)
       {
         QueueNewOpenRegion(validRegionAt);
         startingRegions.Add(validRegionAt);

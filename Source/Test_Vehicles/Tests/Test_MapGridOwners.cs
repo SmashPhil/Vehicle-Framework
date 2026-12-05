@@ -1,5 +1,8 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using DevTools.Testing;
 using UnityEngine.Assertions;
 using Verse;
@@ -101,6 +104,42 @@ internal sealed class Test_MapGridOwners
     Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefB.DefIndex));
   }
 
+  [Test, TestCategory(TestCategoryNames.Multithreading)]
+  [TestDescription("An owner lookup cannot observe the mapping change before the owner list is updated.")]
+  private void GetOwnerCannotSeeHalfFinishedTransfer()
+  {
+    VehicleDef oldOwner = VehicleDefA;
+    VehicleDef newOwner = VehicleDefB;
+    TestMapGridOwners owners = new(pathing, [oldOwner, newOwner]);
+    Assert.AreEqual(oldOwner, owners.GetOwner(newOwner));
+
+    TimeSpan timeout = TimeSpan.FromSeconds(10);
+    Task transfer = new(() => owners.TransferOwnership(newOwner));
+    Thread worker = new(transfer.RunSynchronously) { IsBackground = true };
+    try
+    {
+      lock (owners.TransferLock)
+      {
+        worker.Start();
+        // The old transfer writes the mapping before it reaches this lock.
+        Assert.IsTrue(SpinWait.SpinUntil(() => transfer.IsCompleted ||
+          (worker.ThreadState & ThreadState.WaitSleepJoin) != 0, timeout),
+          "The transfer did not reach the ownership lock.");
+        Expect.ReferencesAreEqual(oldOwner, owners.GetOwner(oldOwner));
+      }
+    }
+    finally
+    {
+      if ((worker.ThreadState & ThreadState.Unstarted) == 0)
+      {
+        Assert.IsTrue(worker.Join(timeout), "The ownership transfer did not finish.");
+        transfer.GetAwaiter().GetResult();
+      }
+    }
+
+    Expect.ReferencesAreEqual(newOwner, owners.GetOwner(oldOwner));
+  }
+
   [Test]
   private void TransferOwnershipExistingOwner()
   {
@@ -136,6 +175,12 @@ internal sealed class Test_MapGridOwners
     Expect.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB.DefIndex));
   }
 
+  private sealed class TestMapGridOwners(IPathingManager pathing, List<VehicleDef> vehicleDefs)
+    : MapGridOwners(pathing, vehicleDefs)
+  {
+    public object TransferLock => gridOwnerLock;
+  }
+
   private class MockPathingManager : IPathingManager
   {
     private readonly Map map;
@@ -157,9 +202,10 @@ internal sealed class Test_MapGridOwners
       foreach (VehicleDef vehicleDef in vehicleDefs)
       {
         PathGrids[vehicleDef.DefIndex].RecalculateAllPerceivedPathCosts();
-        RegionData.regionAndRoomUpdater.Init();
-        RegionData.regionAndRoomUpdater.RebuildAllVehicleRegions();
       }
+
+      RegionData.regionAndRoomUpdater.Init();
+      RegionData.regionAndRoomUpdater.RebuildAllVehicleRegions();
     }
 
     private RegionData RegionData { get; }

@@ -115,26 +115,25 @@ public abstract class GridOwnerList<T> where T : IPathConfig
 
   public void TransferOwnership(VehicleDef vehicleDef)
   {
-    VehicleDef ownerDef = GetOwner(vehicleDef);
-    if (vehicleDef == ownerDef)
-      return; // Already has ownership
-
-    // Point all piggies of the previous owner over to this new owner
-    foreach (VehicleDef piggyDef in GetPiggies(ownerDef))
-    {
-      Interlocked.Exchange(ref piggyToOwner[piggyDef.DefIndex], vehicleDef.DefIndex);
-    }
-    Interlocked.Exchange(ref piggyToOwner[ownerDef.DefIndex], vehicleDef.DefIndex);
-
-    // Might be a bit too safe but since the swap is technically 2 operations (index lookup + atomic CAS)
-    // the lock prevents multiple transferships from occurring at the same time. Outside of this we only
-    // care that the array write is atomic.
+    VehicleDef ownerDef;
     lock (gridOwnerLock)
     {
+      ownerDef = GetOwner(vehicleDef);
+
+      // Already has ownership
+      if (vehicleDef == ownerDef)
+        return;
+
+      // Point all piggies of the previous owner over to this new owner
+      foreach (VehicleDef piggyDef in GetPiggies(ownerDef))
+      {
+        Interlocked.Exchange(ref piggyToOwner[piggyDef.DefIndex], vehicleDef.DefIndex);
+      }
+      Interlocked.Exchange(ref piggyToOwner[ownerDef.DefIndex], vehicleDef.DefIndex);
+
       int index = Array.IndexOf(AllOwners, ownerDef);
       Interlocked.Exchange(ref AllOwners[index], vehicleDef);
     }
-
     OnOwnershipTransfer?.Invoke(ownerDef, vehicleDef);
   }
 
@@ -145,23 +144,33 @@ public abstract class GridOwnerList<T> where T : IPathConfig
 
   public bool IsOwner(int id)
   {
-    return piggyToOwner[id] == id;
+    lock (gridOwnerLock)
+    {
+      return piggyToOwner[id] == id;
+    }
   }
 
   public VehicleDef GetOwner(VehicleDef vehicleDef)
   {
     if (IsOwner(vehicleDef.DefIndex))
       return vehicleDef;
-    int id = piggyToOwner[vehicleDef.DefIndex];
-    return GetOwner(id);
+
+    lock (gridOwnerLock)
+    {
+      int id = piggyToOwner[vehicleDef.DefIndex];
+      return GetOwner(id);
+    }
   }
 
   private VehicleDef GetOwner(int ownerId)
   {
-    foreach (VehicleDef vehicleDef in AllOwners)
+    lock (gridOwnerLock)
     {
-      if (vehicleDef.DefIndex == ownerId)
-        return vehicleDef;
+      foreach (VehicleDef vehicleDef in AllOwners)
+      {
+        if (vehicleDef.DefIndex == ownerId)
+          return vehicleDef;
+      }
     }
     Log.Error($"Unable to find owner by id {ownerId}");
     return null;

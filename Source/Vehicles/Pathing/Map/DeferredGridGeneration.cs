@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Brutal.SlangApi;
 using CoreLib.Performance;
 using JetBrains.Annotations;
 using LudeonTK;
@@ -8,74 +9,91 @@ using RimWorld;
 using SmashTools;
 using UnityEngine.Assertions;
 using Verse;
+using Verse.AI;
 
 namespace Vehicles;
 
-public class DeferredGridGeneration
+public sealed class DeferredGridGeneration
 {
   private const int DaysUnusedForRemoval = 3;
 
-  private readonly VehiclePathingSystem mapping;
+  private readonly VehiclePathingSystem pathing;
 
   private readonly GridCounter pathGridCounter = new();
 
   private bool PassDisabled { get; set; }
 
-  public DeferredGridGeneration(VehiclePathingSystem mapping)
+  public DeferredGridGeneration(VehiclePathingSystem pathing)
   {
-    this.mapping = mapping;
+    this.pathing = pathing;
   }
 
   private bool GridGenIsValid()
   {
-    return !mapping.map.Disposed;
+    return !pathing.map.Disposed;
   }
 
   internal void GenerateAllPathGrids()
   {
     // We don't want this to change mid-execution, either queue all or none
-    bool deferred = mapping.ThreadAvailable;
+    bool deferred = pathing.ThreadAvailable;
     AsyncLongOperationAction longOperation =
       deferred ? AsyncPool<AsyncLongOperationAction>.Get() : null;
     bool anyRequest = false;
     foreach (VehicleDef vehicleDef in DefDatabase<VehicleDef>.AllDefsListForReading)
     {
       if (deferred)
+      {
         anyRequest |= TryAddPathGridRequest(vehicleDef, longOperation);
+      }
       else
+      {
         GeneratePathGridFor(vehicleDef);
+      }
     }
 
     if (deferred)
     {
       if (anyRequest)
+      {
         FinalizeAndSendLongOp(longOperation);
+      }
       else
+      {
         longOperation.ReturnToPool();
+      }
     }
   }
 
   internal void GenerateAllRegionGrids()
   {
     // We don't want this to change mid-execution, either queue all or none
-    bool deferred = mapping.ThreadAvailable;
+    bool deferred = pathing.ThreadAvailable;
     AsyncLongOperationAction longOperation =
       deferred ? AsyncPool<AsyncLongOperationAction>.Get() : null;
     bool anyRequest = false;
-    foreach (VehicleDef ownerDef in mapping.GridOwners.AllOwners)
+    foreach (VehicleDef ownerDef in pathing.GridOwners.AllOwners)
     {
       if (deferred)
+      {
         anyRequest |= TryAddRegionGridRequest(ownerDef, longOperation);
+      }
       else
+      {
         GenerateRegionGridFor(ownerDef);
+      }
     }
 
     if (deferred)
     {
       if (anyRequest)
+      {
         FinalizeAndSendLongOp(longOperation);
+      }
       else
+      {
         longOperation.ReturnToPool();
+      }
     }
   }
 
@@ -84,17 +102,20 @@ public class DeferredGridGeneration
     if (urgency == Urgency.None)
       return;
 
-    if (mapping.ThreadAvailable && urgency == Urgency.Deferred)
+    if (pathing.ThreadAvailable && urgency == Urgency.Deferred)
     {
       AsyncLongOperationAction longOperation = AsyncPool<AsyncLongOperationAction>.Get();
-
       bool anyRequest = TryAddPathGridRequest(vehicleDef, longOperation);
       anyRequest |= TryAddRegionGridRequest(vehicleDef, longOperation);
 
       if (anyRequest)
+      {
         FinalizeAndSendLongOp(longOperation);
+      }
       else
+      {
         longOperation.ReturnToPool();
+      }
       return;
     }
     GeneratePathGridFor(vehicleDef);
@@ -111,7 +132,7 @@ public class DeferredGridGeneration
     }
 
     longOperation.OnValidate += GridGenIsValid;
-    mapping.dedicatedThread.Enqueue(longOperation);
+    pathing.dedicatedThread.Enqueue(longOperation);
   }
 
   /// <summary>
@@ -131,9 +152,9 @@ public class DeferredGridGeneration
     DoPass();
     Assert.IsTrue(
       DefDatabase<VehicleDef>.AllDefsListForReading.All(def =>
-        !mapping[def].VehiclePathGrid.Enabled));
+        !pathing[def].VehiclePathGrid.Enabled));
     Assert.IsTrue(
-      DefDatabase<VehicleDef>.AllDefsListForReading.All(def => mapping[def].Suspended));
+      DefDatabase<VehicleDef>.AllDefsListForReading.All(def => pathing[def].Suspended));
   }
 
   internal void DoIncrementalPass()
@@ -142,7 +163,7 @@ public class DeferredGridGeneration
       return;
 
     Assert.IsTrue(pathGridCounter.Count == 0);
-    foreach (Pawn pawn in mapping.map.mapPawns.AllPawns)
+    foreach (Pawn pawn in pathing.map.mapPawns.AllPawns)
     {
       if (pawn is VehiclePawn vehicle)
       {
@@ -171,12 +192,12 @@ public class DeferredGridGeneration
       }
     }
 
-    foreach (VehicleDef vehicleDef in mapping.GridOwners.AllOwners)
+    foreach (VehicleDef vehicleDef in pathing.GridOwners.AllOwners)
     {
-      PathData pathData = mapping[vehicleDef];
-      if (!pathData.VehiclePathGrid.Enabled && !mapping.GridOwners.TryForfeitOwnership(vehicleDef))
+      PathData pathData = pathing[vehicleDef];
+      if (!pathData.VehiclePathGrid.Enabled && !pathing.GridOwners.TryForfeitOwnership(vehicleDef))
       {
-        ReleaseRegionGrid(vehicleDef);
+        ReleaseRegionGrid(pathData);
       }
     }
 
@@ -186,7 +207,7 @@ public class DeferredGridGeneration
   private bool TryAddPathGridRequest(VehicleDef vehicleDef, AsyncLongOperationAction longOperation)
   {
     // Path grid has already been initialized
-    if (mapping[vehicleDef].VehiclePathGrid.Enabled)
+    if (pathing[vehicleDef].VehiclePathGrid.Enabled)
       return false;
 
     longOperation.OnInvoke += () => GeneratePathGridFor(vehicleDef);
@@ -197,7 +218,7 @@ public class DeferredGridGeneration
     AsyncLongOperationAction longOperation)
   {
     // Region grid has already been initialized
-    if (!mapping[vehicleDef].Suspended)
+    if (!pathing[vehicleDef].CanGenerate)
       return false;
 
     longOperation.OnInvoke += () => GenerateRegionGridFor(vehicleDef);
@@ -206,7 +227,7 @@ public class DeferredGridGeneration
 
   private void GeneratePathGridFor(VehicleDef vehicleDef)
   {
-    PathData pathData = mapping[vehicleDef];
+    PathData pathData = pathing[vehicleDef];
     if (pathData.VehiclePathGrid.Enabled)
       return;
 
@@ -215,29 +236,27 @@ public class DeferredGridGeneration
 
   private void GenerateRegionGridFor(VehicleDef vehicleDef)
   {
-    VehicleDef ownerDef = mapping.GridOwners.GetOwner(vehicleDef);
+    VehicleDef ownerDef = pathing.GridOwners.GetOwner(vehicleDef);
 
     // Region grid has already been initialized
-    if (!mapping[vehicleDef].Suspended)
+    if (!pathing[vehicleDef].CanGenerate)
       return;
 
-    PathData pathData = mapping[ownerDef];
+    PathData pathData = pathing[ownerDef];
     pathData.VehicleRegionAndRoomUpdater.Init();
     pathData.VehicleRegionAndRoomUpdater.RebuildAllVehicleRegions();
   }
 
   private void ReleasePathGrid(VehicleDef ownerDef)
   {
-    PathData pathData = mapping[ownerDef];
+    PathData pathData = pathing[ownerDef];
     if (!pathData.VehiclePathGrid.Enabled)
       return;
 
     pathData.VehiclePathGrid.Release();
-    if (mapping.GridOwners.IsOwner(ownerDef) && !mapping.GridOwners.TryForfeitOwnership(ownerDef))
+    if (pathing.GridOwners.IsOwner(ownerDef) && !pathing.GridOwners.TryForfeitOwnership(ownerDef))
     {
-      // If there are no vehicles left to claim ownership, we should release the region grid
-      // rather than leave it in an invalid state.
-      pathData.VehicleRegionAndRoomUpdater.Release();
+      ReleaseRegionGrid(pathData);
     }
 
 #if DEBUG
@@ -246,18 +265,29 @@ public class DeferredGridGeneration
 #endif
   }
 
-  private void ReleaseRegionGrid(VehicleDef ownerDef)
+  private void ReleaseRegionGrid(PathData pathData)
   {
-    PathData pathData = mapping[ownerDef];
     if (pathData.Suspended)
       return;
 
-    pathData.VehicleRegionAndRoomUpdater.Release();
-
-#if DEBUG
-    Ext_Messages.Message($"Released ReionGrid for {ownerDef}", MessageTypeDefOf.SilentInput,
-      time: 1f, historical: false);
-#endif
+    Assert.IsTrue(UnityThread.IsInMainThread);
+    var regionUpdater = pathData.VehicleRegionAndRoomUpdater;
+    // If there are no vehicles left to claim ownership, we should release the region grid rather
+    // than leave it in an invalid state. Disable first so no new work comes in, then release all
+    // resources and clear caches once this enqueued work reaches the front of the queue.
+    regionUpdater.SetIdle();
+    if (pathing.dedicatedThread is not { State: DedicatedThread.ThreadState.Running })
+    {
+      pathing.dedicatedThread?.WaitIfSuspending();
+      pathing.dedicatedThread?.WaitIfTerminating();
+      regionUpdater.Release();
+    }
+    else
+    {
+      AsyncLongOperationAction longOp = AsyncPool<AsyncLongOperationAction>.Get();
+      longOp.OnInvoke += regionUpdater.Release;
+      pathing.dedicatedThread.Enqueue(longOp);
+    }
   }
 
   public static Urgency UrgencyFor([NotNull] Map map)

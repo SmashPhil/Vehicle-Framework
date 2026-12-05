@@ -8,7 +8,6 @@ using CoreLib.Performance;
 using LudeonTK;
 using SmashTools;
 using SmashTools.Collections;
-using SmashTools.Performance;
 using UnityEngine;
 using UnityEngine.Assertions;
 using Verse;
@@ -20,7 +19,7 @@ public class VehicleRegionMaker : VehicleGridManager
 {
   private VehicleRegionGridManager regionGridManager;
 
-  // Only accessed within the same thread.
+  // The shared region updater serializes generation.
   private readonly List<IntVec3> regionCells = [];
 
   private readonly ObjectPool<VehicleRegion> regionPool;
@@ -37,9 +36,9 @@ public class VehicleRegionMaker : VehicleGridManager
     const float PoolSize = 0.5f; // Create pool for 50% of average regions / links count
 
     int gridCount = VehicleRegionGridManager.AllGridTypes.Length;
-    float totalRegions = ((float)pathing.Map.Size.x / VehicleRegion.ChunkSize) *
-      ((float)pathing.Map.Size.z / VehicleRegion.ChunkSize) * gridCount;
-    int regions = Mathf.CeilToInt(totalRegions * PoolSize);
+    float totalRegions = ((float)map.Size.x / VehicleRegion.ChunkSize) * ((float)map.Size.z / VehicleRegion.ChunkSize);
+    float totalRegionsAcrossGrids = totalRegions * gridCount;
+    int regions = Mathf.CeilToInt(totalRegionsAcrossGrids * PoolSize);
     int links = Mathf.CeilToInt(regions * 4); // 4 cardinal directions are typical
     regionPool = new ObjectPool<VehicleRegion>(regions);
     linkDatabase = new VehicleRegionLinkDatabase(links);
@@ -54,10 +53,14 @@ public class VehicleRegionMaker : VehicleGridManager
     regionGridManager = pathing.GetRegionGridManager(createdFor);
   }
 
+  internal void Release()
+  {
+    linkDatabase.Clear();
+  }
+
   /// <summary>
   /// Generate region at <paramref name="root"/>
   /// </summary>
-  [Profile]
   public RegionResult TryGenerateRegionFrom(IntVec3 root, RegionGridType gridType, ref VehicleRegion region)
   {
     VehicleRegionGrid regionGrid = regionGridManager[gridType];
@@ -68,14 +71,14 @@ public class VehicleRegionMaker : VehicleGridManager
 
     if (CreatingRegions)
     {
-      Log.Error(
-        "Trying to generate a new region while already in the process. Nested calls not allowed.");
-      return RegionResult.Failed;
+      Log.Error("Trying to generate a new region while already in the process.");
+      return RegionResult.Skipped;
     }
 
-    using ClearOnDispose<IntVec3> cod = new(regionCells);
     try
     {
+      using ClearOnDispose<IntVec3> cod = new(regionCells);
+
       CreatingRegions = true;
       region = GetRegion(root, gridType);
       region.type = expectedRegionType;
@@ -99,7 +102,6 @@ public class VehicleRegionMaker : VehicleGridManager
   /// <summary>
   /// Generate region links for region currently being created
   /// </summary>
-  [Profile]
   private void CreateLinks(VehicleRegion region)
   {
     using var lr = linkProcessors.GetTemporary(out HashSet<IntVec3>[] linksProcessedAt);
@@ -252,7 +254,7 @@ public class VehicleRegionMaker : VehicleGridManager
     }
 
     int id = GetRegionId();
-    region.Init(pathing, createdFor, id, gridType);
+    region.Init(pathing, createdFor, id, gridType, published: false);
     region.extentsClose = new CellRect
     {
       minX = root.x,
@@ -460,10 +462,6 @@ public class VehicleRegionMaker : VehicleGridManager
           }
         }
         Region.CountCells();
-      }
-      catch (Exception ex)
-      {
-        Log.Error($"Exception thrown while performing BFS FloodFill.\n{ex}");
       }
       finally
       {

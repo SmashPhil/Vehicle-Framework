@@ -648,6 +648,13 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
     if (curPath == null)
       return;
 
+    // A building can appear after the next cell was prepared, including after a breach.
+    if (nextCell != vehicle.Position && BuildingBlockingNextPathCell() != null)
+    {
+      PatherFailed();
+      return;
+    }
+
     if (VehicleMod.settings.main.runOverPawns)
     {
       float costsToPayThisTick = CostToPayThisTick();
