@@ -1,39 +1,77 @@
-﻿using System.Collections;
+﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using JetBrains.Annotations;
 
 namespace CoreLib.Collections;
 
 [PublicAPI]
-public readonly struct ReadOnlyArray<T>(T[] array) : IEnumerable<T>
+public readonly struct ReadOnlyArray<T> : IEnumerable<T>
 {
-  public int Length => array.Length;
+  private readonly T[] array;
+  private readonly int start;
 
-  public T this[int index] => array[index];
+  public ReadOnlyArray([NotNull] T[] array)
+  {
+    this.array = array;
+    Length = array.Length;
+  }
+
+  public ReadOnlyArray([NotNull] T[] array, int start, int length)
+  {
+    ArgumentOutOfRangeException.ThrowIfLessThan(start, 0);
+    ArgumentOutOfRangeException.ThrowIfLessThan(length, 0);
+    ArgumentOutOfRangeException.ThrowIfGreaterThan(start, array.Length);
+    ArgumentOutOfRangeException.ThrowIfGreaterThan(length, array.Length - start);
+
+    this.array = array;
+    this.start = start;
+    Length = length;
+  }
+
+  public int Length { get; }
+
+  public T this[int index]
+  {
+    get
+    {
+      if ((uint)index >= Length)
+        throw new IndexOutOfRangeException();
+
+      return array[start + index];
+    }
+  }
 
   public Enumerator GetEnumerator()
   {
-    return new Enumerator(array);
+    return new Enumerator(array, start, Length);
   }
 
   IEnumerator<T> IEnumerable<T>.GetEnumerator()
   {
-    return new Enumerator(array);
+    return new Enumerator(array, start, Length);
   }
 
   IEnumerator IEnumerable.GetEnumerator()
   {
-    return new Enumerator(array);
+    return new Enumerator(array, start, Length);
   }
 
   public struct Enumerator : IEnumerator<T>
   {
     private readonly T[] array;
-    private int index = -1;
+    private readonly int start;
+    private readonly int length;
 
-    internal Enumerator(T[] array)
+    private int index;
+
+    internal Enumerator(T[] array, int start, int length)
     {
       this.array = array;
+      this.start = start;
+      this.length = length;
+
+      index = start - 1;
     }
 
     public T Current => array[index];
@@ -43,17 +81,17 @@ public readonly struct ReadOnlyArray<T>(T[] array) : IEnumerable<T>
     public bool MoveNext()
     {
       int next = index + 1;
-      if (next >= array.Length)
+      if (next >= start + length)
         return false;
 
-      // Advane current index only if it's within the array bounds, otherwise Current will throw
+      // Advance current index only if it's within the array bounds, otherwise Current will throw
       index = next;
       return true;
     }
 
     public void Reset()
     {
-      index = -1;
+      index = start - 1;
     }
 
     public void Dispose()
