@@ -1,11 +1,8 @@
 ﻿using System;
 using System.Runtime.CompilerServices;
-using HarmonyLib;
-using LudeonTK;
-using SmashTools.Patching;
-using SmashTools.Performance;
 using CoreLib;
 using CoreLib.Performance;
+using SmashTools.Patching;
 using SmashTools.Xml;
 using UnityEngine.SceneManagement;
 using Verse;
@@ -18,7 +15,7 @@ public class ProjectSetup : Mod
 
   public const string LogLabel = $"[{ProjectLabel}]";
 
-  // TODO 1.7 - Remove and use universal harmony patcher for conditional patches
+  // TODO 1.8 - Remove and use universal harmony patcher for conditional patches
   public const string HarmonyId = "SmashPhil.SmashTools";
 
   public ProjectSetup(ModContentPack content) : base(content)

@@ -1,8 +1,10 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using SmashTools;
 using UnityEngine;
 using Verse;
+using Object = UnityEngine.Object;
 
 namespace Vehicles
 {
@@ -16,6 +18,7 @@ namespace Vehicles
   /// AssetBundles loading on other platforms, which requires different builds.
   /// </remarks>
   //[StaticConstructorOnStartup]
+  [Obsolete("Asset bundles are supported natively in 1.6 and unnecessary in 1.7", error: true)]
   public static class AssetBundleDatabase
   {
     /// <summary>

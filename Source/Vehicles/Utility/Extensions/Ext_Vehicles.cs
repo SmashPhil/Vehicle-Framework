@@ -931,7 +931,7 @@ public static class Ext_Vehicles
   /// Determine if <paramref name="cell"/> is able to fit the width of <paramref name="vehicleDef"/>
   /// </summary>
   [Pure]
-  [Obsolete("Use VehicleDef->FullRectWalkable extension method instead.", error: true)] // TODO 1.7 - Remove
+  [Obsolete("Use VehicleDef->FullRectWalkable extension method instead.", error: true)] // TODO 1.8 - Remove
   public static bool WidthStandable(this VehicleDef vehicleDef, Map map, IntVec3 cell)
   {
     CellRect cellRect = CellRect.CenteredOn(cell, vehicleDef.SizePadding);

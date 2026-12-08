@@ -164,7 +164,7 @@ namespace SmashTools
       return value;
     }
 
-    // TODO 1.7 - Cleanup
+    // TODO 1.8 - Cleanup
     public static void SliderLabeled(this Listing lister, string label, string tooltip,
       string endSymbol, ref float value, float min, float max, float multiplier = 1f,
       int decimalPlaces = 2, float endValue = -1f, string maxValueDisplay = "")
@@ -173,7 +173,7 @@ namespace SmashTools
         multiplier: multiplier, decimalPlaces: decimalPlaces, endValue: endValue, maxValueDisplay: maxValueDisplay);
     }
 
-    // TODO 1.7 - Cleanup
+    // TODO 1.8 - Cleanup
     public static void SliderLabeled(this Listing lister, string label, string tooltip, string startSymbol,
       string endSymbol, ref float value, float min, float max, float multiplier = 1f,
       int decimalPlaces = 2, float endValue = -1f, string maxValueDisplay = "")

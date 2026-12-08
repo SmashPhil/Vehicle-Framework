@@ -11,13 +11,14 @@ namespace Vehicles;
 [PublicAPI]
 public static class VehicleGhostUtility
 {
-  // TODO 1.7 - Rename to proper name convention
+  // TODO 1.8 - Rename to proper name convention
   // ReSharper disable once InconsistentNaming
   public static readonly Color whiteGhostColor = new(1, 1, 1, 0.5f);
   public static readonly Color RedGhostColor = new(1, 0, 0, 0.5f);
 
   private static readonly Dictionary<int, Graphic> cachedGhostGraphics = [];
 
+  // TODO 1.8 - Remove
   [Obsolete("Use DrawAt instead.")]
   public static void DrawGhostVehicle([NotNull] VehiclePawn vehicle, IntVec3 center, Rot8 rot,
     Color ghostCol, AltitudeLayer drawAltitude)
@@ -38,7 +39,7 @@ public static class VehicleGhostUtility
   {
     if (vehicle != null)
     {
-      // TODO 1.7 - Remove optional param when refactoring methods in this class
+      // TODO 1.8 - Remove optional param when refactoring methods in this class
       DrawGhostVehicle(vehicle, center, rot, ghostCol, drawAltitude);
       return;
     }
@@ -107,7 +108,7 @@ public static class VehicleGhostUtility
     DrawGhostTurretTextures(data);
   }
 
-  // TODO 1.7 - Compact method signature with struct param
+  // TODO 1.8 - Compact method signature with struct param
   [Obsolete("Use overload with DrawData parameter.")]
   public static void DrawGhostOverlays(IntVec3 center, Rot8 rot, VehicleDef vehicleDef,
     Graphic baseGraphic, Color ghostCol, AltitudeLayer drawAltitude, Thing thing = null, Rot8? baseRot = null, float baseAngle = 0f)
