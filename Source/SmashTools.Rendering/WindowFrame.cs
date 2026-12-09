@@ -205,7 +205,7 @@ public sealed class WindowFrame : IDisposable
     app.WaitForRenderThreadIdle();
     if (recreateSurface)
     {
-      renderContext.RecreateSurfaceAndRebuild();
+      renderContext.TryRecreateSurfaceAndRebuild();
     }
     else
     {
