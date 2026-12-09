@@ -1,8 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using JetBrains.Annotations;
 using SmashTools;
+using SmashTools.Collections;
 using UnityEngine.Assertions;
 using Verse;
 
@@ -13,8 +15,8 @@ public abstract class GridOwnerList<T> where T : IPathConfig
 {
   protected readonly List<VehicleDef> vehicleDefs;
 
-  protected int[] piggyToOwner;
-  protected T[] configs;
+  protected DefList<VehicleDef, VehicleDef> piggyToOwner;
+  protected DefList<T, VehicleDef> configs;
   protected object gridOwnerLock = new();
 
   public event OwnershipTransferred OnOwnershipTransfer;
@@ -42,60 +44,83 @@ public abstract class GridOwnerList<T> where T : IPathConfig
 
   protected GridOwnerList(List<VehicleDef> vehicleDefs)
   {
-    this.vehicleDefs = vehicleDefs;
+    // Can be passed in the DefDatabase list, so we need a fresh copy to avoid accidentally sharing
+    // the same list between local and world map grid owners.
+    this.vehicleDefs = [.. vehicleDefs];
     Init();
   }
 
   private void Init()
   {
-    piggyToOwner ??= new int[vehicleDefs.Count];
-    piggyToOwner.Populate(-1);
-
-    List<VehicleDef> owners = [];
     GenerateConfigs();
-    SeparateIntoGroups(owners);
-
-    // Reference assignment is atomic, but the lists need to be populated separately since many
-    // callers will be accessing these through getters and locking every single time they're
-    // accessed is an unnecessary performance drain if they are rarely ever going to change.
-    AllOwners = [.. owners];
-    AnyOwners = owners.Count > 0;
+    piggyToOwner = new DefList<VehicleDef, VehicleDef>(OnDefAdded, OnDefRemoved);
+    AllOwners = SeparateIntoGroups();
+    AnyOwners = AllOwners.Length > 0;
   }
 
   protected abstract void GenerateConfigs();
 
   protected abstract bool CanTransferOwnershipTo(VehicleDef vehicleDef);
 
-  protected void SeparateIntoGroups(List<VehicleDef> owners, bool compress = true)
+  private void OnDefRemoved(IDefIndex<VehicleDef> indexer)
   {
-    foreach (VehicleDef vehicleDef in vehicleDefs)
+    VehicleDef vehicleDef = indexer.Def;
+    bool isOwner = IsOwner(vehicleDef);
+    if (isOwner)
     {
-      if (TryGetOwner(owners, vehicleDef, out int ownerId) && compress)
-      {
-        piggyToOwner[vehicleDef.DefIndex] = ownerId;
-      }
-      else
-      {
-        piggyToOwner[vehicleDef.DefIndex] = vehicleDef.DefIndex;
-        owners.Add(vehicleDef);
-      }
+      TryForfeitOwnership(vehicleDef);
+    }
+    vehicleDefs.Remove(vehicleDef);
+    if (isOwner)
+    {
+      AllOwners = vehicleDefs.Where(IsOwner).ToArray();
+      AnyOwners = AllOwners.Length > 0;
     }
   }
 
-  protected bool TryGetOwner(List<VehicleDef> owners, VehicleDef vehicleDef, out int ownerId)
+  private VehicleDef OnDefAdded(VehicleDef vehicleDef)
   {
-    T config = configs[vehicleDef.DefIndex];
+    vehicleDefs.Add(vehicleDef);
+
+    if (TryGetOwner(vehicleDef, AllOwners, out VehicleDef ownerDef))
+      return ownerDef;
+
+    AllOwners = [.. AllOwners, vehicleDef];
+    AnyOwners = true;
+    return vehicleDef;
+  }
+
+  protected VehicleDef[] SeparateIntoGroups(bool compress = true)
+  {
+    List<VehicleDef> owners = [];
+    foreach (VehicleDef vehicleDef in vehicleDefs)
+    {
+      if (TryGetOwner(vehicleDef, owners, out VehicleDef ownerDef) && compress)
+      {
+        piggyToOwner[vehicleDef] = ownerDef;
+      }
+      else
+      {
+        piggyToOwner[vehicleDef] = vehicleDef;
+        owners.Add(vehicleDef);
+      }
+    }
+    return owners.ToArray();
+  }
+
+  protected bool TryGetOwner(VehicleDef vehicleDef, IEnumerable<VehicleDef> owners, out VehicleDef ownerDef)
+  {
+    T config = configs[vehicleDef];
     foreach (VehicleDef checkingOwner in owners)
     {
-      ownerId = checkingOwner.DefIndex;
-      if (config.UsesRegions == configs[ownerId].UsesRegions &&
-        config.MatchesReachability(configs[ownerId]))
+      ownerDef = checkingOwner;
+      if (config.UsesRegions == configs[ownerDef].UsesRegions &&
+        config.MatchesReachability(configs[ownerDef]))
       {
         return true;
       }
     }
-
-    ownerId = -1;
+    ownerDef = null;
     return false;
   }
 
@@ -113,6 +138,29 @@ public abstract class GridOwnerList<T> where T : IPathConfig
     return false;
   }
 
+  /// <summary>
+  /// Forfeit ownership for a VehicleDef which is about to be removed. Bypass any enablement checks
+  /// and get this transfered over to any vehicle def available.
+  /// </summary>
+  /// <param name="ownerDef">Owner forfeiting grid to any available piggybacker.</param>
+  /// <returns>
+  /// <see langword="true"/> if successfully transfered to another vehicle def; otherwise <see langword="false"/>.
+  /// </returns>
+  public bool ForfeitOwnershipForTeardown(VehicleDef ownerDef)
+  {
+    Assert.IsTrue(IsOwner(ownerDef));
+    if (TryForfeitOwnership(ownerDef))
+      return true;
+
+    VehicleDef firstPiggy = GetPiggies(ownerDef).FirstOrFallback();
+    if (firstPiggy != null)
+    {
+      TransferOwnership(firstPiggy);
+      return true;
+    }
+    return false;
+  }
+
   public void TransferOwnership(VehicleDef vehicleDef)
   {
     VehicleDef ownerDef = GetOwner(vehicleDef);
@@ -122,9 +170,9 @@ public abstract class GridOwnerList<T> where T : IPathConfig
     // Point all piggies of the previous owner over to this new owner
     foreach (VehicleDef piggyDef in GetPiggies(ownerDef))
     {
-      Interlocked.Exchange(ref piggyToOwner[piggyDef.DefIndex], vehicleDef.DefIndex);
+      Interlocked.Exchange(ref piggyToOwner[piggyDef.DefIndex], vehicleDef);
     }
-    Interlocked.Exchange(ref piggyToOwner[ownerDef.DefIndex], vehicleDef.DefIndex);
+    Interlocked.Exchange(ref piggyToOwner[ownerDef.DefIndex], vehicleDef);
 
     // Might be a bit too safe but since the swap is technically 2 operations (index lookup + atomic CAS)
     // the lock prevents multiple transferships from occurring at the same time. Outside of this we only
@@ -140,31 +188,29 @@ public abstract class GridOwnerList<T> where T : IPathConfig
 
   public bool IsOwner(VehicleDef vehicleDef)
   {
-    return IsOwner(vehicleDef.DefIndex);
+    return piggyToOwner[vehicleDef] == vehicleDef;
   }
 
+  // TODO 1.8 - Remove
+  [Obsolete("Use VehicleDef overload instead.")]
   public bool IsOwner(int id)
   {
-    return piggyToOwner[id] == id;
+    VehicleDef def = DefDatabase<VehicleDef>.AllDefsListForReading.First(def => def.DefIndex == id);
+    return IsOwner(def);
   }
 
   public VehicleDef GetOwner(VehicleDef vehicleDef)
   {
-    if (IsOwner(vehicleDef.DefIndex))
-      return vehicleDef;
-    int id = piggyToOwner[vehicleDef.DefIndex];
-    return GetOwner(id);
-  }
-
-  private VehicleDef GetOwner(int ownerId)
-  {
-    foreach (VehicleDef vehicleDef in AllOwners)
+    do
     {
-      if (vehicleDef.DefIndex == ownerId)
+      if (IsOwner(vehicleDef))
         return vehicleDef;
-    }
-    Log.Error($"Unable to find owner by id {ownerId}");
-    return null;
+
+      vehicleDef = piggyToOwner[vehicleDef];
+
+    } while (!IsOwner(vehicleDef));
+
+    return vehicleDef;
   }
 
   public IEnumerable<VehicleDef> GetPiggies(VehicleDef vehicleDef)

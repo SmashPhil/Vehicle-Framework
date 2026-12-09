@@ -2,6 +2,7 @@
 using HarmonyLib;
 using JetBrains.Annotations;
 using RimWorld;
+using SmashTools;
 using UnityEngine.Assertions;
 using Verse;
 using static Vehicles.Tests.VehicleGroup;
@@ -104,17 +105,25 @@ internal static class TestDefGenerator
     def.buildDef = buildDef;
     buildDef.thingToSpawn = def;
 
-    // Transient defs should not be accessing any caches used for loaded defs. Doing so will yield
-    // unexpected behavior so we should let it throw.
-    //def.DefIndex = -1;
-
     if (settings != null)
     {
-      def.type = settings.type;
-      def.components = settings.components;
+      ApplySettingOverrides(def, settings);
     }
 
-    if (settings != null && !settings.comps.NullOrEmpty())
+    Assert.IsTrue(VehicleMod.GenerateImpliedDefs(def, false));
+    def.PostLoad();
+    def.ResolveReferences();
+    def.PostDefDatabase();
+    DefIndexManager.Add(def);
+    return def;
+  }
+
+  private static void ApplySettingOverrides(VehicleDef def, MockSettings settings)
+  {
+    def.type = settings.type;
+    def.components = settings.components;
+
+    if (!settings.comps.NullOrEmpty())
     {
       foreach (CompProperties compProps in settings.comps)
       {
@@ -122,11 +131,53 @@ internal static class TestDefGenerator
         def.comps.Add(compProps);
       }
     }
+    if (!settings.statModifiers.NullOrEmpty())
+    {
+      def.vehicleStats = [.. settings.statModifiers];
+    }
+    else
+    {
+      // Default values to ensure vehicle is at least moveable if required
+      def.vehicleStats =
+      [
+        new VehicleStatModifier
+        {
+          statDef = VehicleStatDefOf.MoveSpeed,
+          value = (settings.permissions & VehiclePermissions.Mobile) != 0 ? 10 : 0
+        },
+        new VehicleStatModifier
+        {
+          statDef = VehicleStatDefOf.CargoCapacity,
+          value = 1,
+        }
+      ];
+    }
+    ClearStatWorkerCaches(def);
+    def.RecacheMovementPermissions();
 
-    Assert.IsTrue(VehicleMod.GenerateImpliedDefs(def, false));
-    def.PostLoad();
-    def.ResolveReferences();
-    def.PostDefDatabase();
-    return def;
+    int totalSlots = settings.passengers + settings.prisoners + settings.slaves + settings.extraSlots;
+    if (totalSlots > 0)
+    {
+      def.properties.roles =
+      [
+        new VehicleRole
+        {
+          key = "Passenger",
+          slots = totalSlots
+        }
+      ];
+    }
+
+    if ((settings.permissions & VehiclePermissions.Autonomous) == 0)
+    {
+      def.properties.roles.Add(new VehicleRole
+      {
+        key = "Driver",
+        slots = settings.drivers,
+        slotsToOperate = settings.drivers,
+
+        handlingTypes = HandlingType.Movement
+      });
+    }
   }
 }

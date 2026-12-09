@@ -3,13 +3,14 @@ using System.Collections.Generic;
 using System.Linq;
 using JetBrains.Annotations;
 using RimWorld;
+using SmashTools;
 using UnityEngine.Assertions;
 using Verse;
 
 namespace Vehicles.Tests;
 
 [PublicAPI]
-public class VehicleGroup : IDisposable
+public sealed class VehicleGroup : IDisposable
 {
   public readonly VehiclePawn vehicle;
   public readonly List<Pawn> pawns = [];
@@ -153,58 +154,7 @@ public class VehicleGroup : IDisposable
 
   public static VehicleDef CreateVehicleDef(MockSettings settings)
   {
-    VehicleDef vehicleDef =
-      TestDefGenerator.CreateTransientVehicleDef($"VehicleDef_MOCK_{Rand.Int}", settings);
-
-    if (!settings.statModifiers.NullOrEmpty())
-    {
-      vehicleDef.vehicleStats = [.. settings.statModifiers];
-    }
-    else
-    {
-      // Default values to ensure vehicle is at least moveable if required
-      vehicleDef.vehicleStats =
-      [
-        new VehicleStatModifier
-        {
-          statDef = VehicleStatDefOf.MoveSpeed,
-          value = (settings.permissions & VehiclePermissions.Mobile) != 0 ? 10 : 0
-        },
-        new VehicleStatModifier
-        {
-          statDef = VehicleStatDefOf.CargoCapacity,
-          value = 1,
-        }
-      ];
-    }
-    TestDefGenerator.ClearStatWorkerCaches(vehicleDef);
-    vehicleDef.RecacheMovementPermissions();
-
-    int totalSlots = settings.passengers + settings.prisoners + settings.slaves + settings.extraSlots;
-    if (totalSlots > 0)
-    {
-      vehicleDef.properties.roles =
-      [
-        new VehicleRole
-        {
-          key = "Passenger",
-          slots = totalSlots
-        }
-      ];
-    }
-
-    if ((settings.permissions & VehiclePermissions.Autonomous) == 0)
-    {
-      vehicleDef.properties.roles.Add(new VehicleRole
-      {
-        key = "Driver",
-        slots = settings.drivers,
-        slotsToOperate = settings.drivers,
-
-        handlingTypes = HandlingType.Movement
-      });
-    }
-    return vehicleDef;
+    return TestDefGenerator.CreateTransientVehicleDef($"VehicleDef_MOCK_{Rand.Int}", settings);
   }
 
   public static VehicleGroup CreateBasicVehicleGroup(MockSettings settings)

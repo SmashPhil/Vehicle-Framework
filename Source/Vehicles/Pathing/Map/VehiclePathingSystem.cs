@@ -259,8 +259,8 @@ public sealed class VehiclePathingSystem : MapComponent, IDisposable, IPathingMa
       VehiclePathFinder = new VehiclePathFinder(this);
     }
 
-    PathData = new PathDataContainer(this, DefDatabase<VehicleDef>.AllDefsListForReading);
-    PathData.GenerateAllPathData(new PathGridCalculator(), PathFinder);
+    PathData = new PathDataContainer(this, new PathGridCalculator(), PathFinder);
+    PathData.GenerateAllPathData(DefDatabase<VehicleDef>.AllDefsListForReading);
 
     DisableAllRegionUpdaters();
 
@@ -444,8 +444,17 @@ public sealed class VehiclePathingSystem : MapComponent, IDisposable, IPathingMa
   private void SwapRegionManagerOwners(VehicleDef fromVehicleDef, VehicleDef toVehicleDef)
   {
     PathData pathData = this[fromVehicleDef];
-    // Should be same instance for ownership to be transferable.
-    Assert.IsTrue(pathData.RegionData == this[toVehicleDef].RegionData);
+    // Forfeiting ownership due to tear-down may have already disposed path data.
+    if (pathData.RegionData == null)
+      return;
+
+    PathData successorPathData = this[toVehicleDef];
+    // Should be same instance for ownership to be transferable, however, 
+    Assert.IsTrue(pathData.RegionData == successorPathData.RegionData);
+    if (pathData.VehicleRegionAndRoomUpdater.Enabled && !successorPathData.VehiclePathGrid.Enabled)
+    {
+      successorPathData.VehiclePathGrid.RecalculateAllPerceivedPathCosts();
+    }
     pathData.RegionData.ChangeOwner(toVehicleDef);
   }
 

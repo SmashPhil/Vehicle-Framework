@@ -4,6 +4,7 @@ using System.Diagnostics;
 #endif
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using CoreLib;
 using CoreLib.PathFinding;
@@ -92,6 +93,8 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
 
     ConfigureSearchSettings();
   }
+
+  private bool CanRequestPathsAsync { get; set; } = true;
 
   private bool ShouldStopClipping { get; }
 
@@ -630,16 +633,26 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
         waitTicks = TicksWhileWaiting;
         return;
       case PathRequest.NeedNew:
+      {
 #if SYNCHRONOUS_PATHFINDING
+        using SynchronousPathScope sync = new(this);
         Stopwatch stopwatch = new();
         stopwatch.Start();
-        FindNewPath();
+#endif
+        if (CanRequestPathsAsync)
+        {
+          RequestNewPath();
+        }
+        else
+        {
+          FindNewPath();
+        }
+#if SYNCHRONOUS_PATHFINDING
         stopwatch.Stop();
         Log.Message($"FindPath: {Ext_Profiler.ToMilliseconds(stopwatch.ElapsedTicks):0.##}ms");
-#else
-        RequestNewPath();
 #endif
         break;
+      }
       default:
         throw new NotImplementedException(pathRequest.ToString());
     }
@@ -1119,5 +1132,23 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
     None,
     Calculating,
     Failed,
+  }
+
+  public readonly struct SynchronousPathScope : IDisposable
+  {
+    private readonly VehiclePathFollower pathFollower;
+    private readonly bool previousValue;
+
+    public SynchronousPathScope(VehiclePathFollower pathFollower)
+    {
+      this.pathFollower = pathFollower;
+      previousValue = pathFollower.CanRequestPathsAsync;
+      pathFollower.CanRequestPathsAsync = false;
+    }
+
+    public void Dispose()
+    {
+      pathFollower.CanRequestPathsAsync = previousValue;
+    }
   }
 }

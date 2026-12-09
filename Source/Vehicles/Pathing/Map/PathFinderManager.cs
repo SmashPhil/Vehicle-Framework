@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using CoreLib.PathFinding;
 using JetBrains.Annotations;
 using SmashTools;
+using SmashTools.Collections;
 using SmashTools.PathFinder;
 using SmashTools.Performance;
 using Unity.Collections;
@@ -28,7 +29,7 @@ public sealed class PathFinderManager : IDisposable, IPathFinder<PathSettings>, 
   private IPathCostGrid[] costGrids;
   private DirtyGrid[] dirtyGrids;
 
-  private PathFinderImpl[] pathFinders;
+  private DefList<PathFinderImpl, VehicleDef> pathFinders;
 
   private int currentSource;
 
@@ -43,7 +44,6 @@ public sealed class PathFinderManager : IDisposable, IPathFinder<PathSettings>, 
     ModifierGrid = new ModifierGrid(map.Size.x * map.Size.z, this);
     HeuristicGrid = new RoadHeuristic(map, this);
     ScalarGrid = new PathGridScalar(new int2(map.Size.x, map.Size.z));
-    pathFinders = new PathFinderImpl[DefDatabase<VehicleDef>.DefCount];
   }
 
   internal ModifierGrid ModifierGrid { get; private set; }
@@ -57,6 +57,7 @@ public sealed class PathFinderManager : IDisposable, IPathFinder<PathSettings>, 
   // initialization is very touchy. Will need to refactor how path grid handles initial map generation.
   internal void Init()
   {
+    pathFinders = new DefList<PathFinderImpl, VehicleDef>(CreatePathFinder, DestroyPathFinder);
     CreateSources();
     CreatePathFinders();
     ForceUpdateAll();
@@ -72,12 +73,22 @@ public sealed class PathFinderManager : IDisposable, IPathFinder<PathSettings>, 
     return default;
   }
 
+  private static void DestroyPathFinder(PathFinderImpl pathFinder)
+  {
+    pathFinder.Dispose();
+  }
+
+  private PathFinderImpl CreatePathFinder(VehicleDef vehicleDef)
+  {
+    return new PathFinderImpl(this, vehicleDef);
+  }
+
   private void CreatePathFinders()
   {
     foreach (VehicleDef vehicleDef in DefDatabase<VehicleDef>.AllDefsListForReading)
     {
       Assert.IsNull(pathFinders[vehicleDef.DefIndex]);
-      pathFinders[vehicleDef.DefIndex] = new PathFinderImpl(this, vehicleDef);
+      pathFinders[vehicleDef.DefIndex] = CreatePathFinder(vehicleDef);
     }
   }
 

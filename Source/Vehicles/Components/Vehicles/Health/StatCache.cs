@@ -1,7 +1,6 @@
 ﻿using System.Collections.Generic;
 using JetBrains.Annotations;
-using SmashTools;
-using Verse;
+using SmashTools.Collections;
 
 namespace Vehicles;
 
@@ -9,15 +8,14 @@ public sealed class StatCache
 {
   private readonly VehiclePawn vehicle;
 
-  private readonly float[] cachedValues;
-  private readonly bool[] dirty;
+  private readonly DefList<float, VehicleStatDef> cachedValues;
+  private readonly DefList<bool, VehicleStatDef> dirty;
 
   public StatCache(VehiclePawn vehicle)
   {
     this.vehicle = vehicle;
-    int cacheSize = DefDatabase<VehicleStatDef>.DefCount;
-    cachedValues = new float[cacheSize];
-    dirty = new bool[cacheSize].Populate(true);
+    cachedValues = new DefList<float, VehicleStatDef>();
+    dirty = new DefList<bool, VehicleStatDef>(true);
   }
 
   public bool IsDirty(VehicleStatDef statDef)

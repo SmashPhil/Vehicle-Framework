@@ -8,7 +8,7 @@ using SmashTools;
 namespace Vehicles;
 
 [PublicAPI]
-public class VehicleStatDef : Def, IDefIndex<VehicleStatDef>
+public class VehicleStatDef : Def, IDefIndex<VehicleStatDef>, IDisposable
 {
   public float defaultBaseValue;
   public float minValue = float.MinValue;
@@ -44,16 +44,18 @@ public class VehicleStatDef : Def, IDefIndex<VehicleStatDef>
   [MustTranslate]
   public string formatStringUnfinalized;
 
-  [Unsaved]
-  private VehicleStatWorker statWorker;
+  public int DefIndex { get; set; } = -1;
 
-  public int DefIndex { get; set; }
+  // TODO 1.8 - Remove public setter above
+  int IDefIndex<VehicleStatDef>.DefIndex { get => DefIndex; set => DefIndex = value; }
+
+  VehicleStatDef IDefIndex<VehicleStatDef>.Def => this;
 
   public VehicleStatWorker Worker
   {
     get
     {
-      if (statWorker == null)
+      if (field == null)
       {
         if (!parts.NullOrEmpty())
         {
@@ -62,10 +64,10 @@ public class VehicleStatDef : Def, IDefIndex<VehicleStatDef>
             statPart.statDef = this;
           }
         }
-        statWorker = (VehicleStatWorker)Activator.CreateInstance(workerClass);
-        statWorker.InitStatWorker(this);
+        field = (VehicleStatWorker)Activator.CreateInstance(workerClass)!;
+        field.InitStatWorker(this);
       }
-      return statWorker;
+      return field;
     }
   }
 
@@ -108,5 +110,11 @@ public class VehicleStatDef : Def, IDefIndex<VehicleStatDef>
       return showOnVehicleTypes.Contains(vehicleDef.type);
     }
     return true;
+  }
+
+  public void Dispose()
+  {
+    DefIndexManager.Remove(this);
+    GC.SuppressFinalize(this);
   }
 }
