@@ -169,9 +169,9 @@ public partial class VehiclePawn : Pawn,
     });
     this.AddEvent(VehicleEventDefOf.ScanRare, statHandler.MarkAllDirty);
     this.AddEvent(VehicleEventDefOf.UpgradeCompleted, ResetRenderStatus,
-      RecacheMovementPermissions);
+      RecacheMovementPermissions, VehicleInfoCard.Clear);
     this.AddEvent(VehicleEventDefOf.UpgradeRefundCompleted, ResetRenderStatus,
-      RecacheMovementPermissions);
+      RecacheMovementPermissions, VehicleInfoCard.Clear);
 
     vehiclePather.RegisterEvents();
     fishingTracker?.RegisterEvents();
