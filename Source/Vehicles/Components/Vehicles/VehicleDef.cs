@@ -108,7 +108,12 @@ public class VehicleDef : ThingDef, IDefIndex<VehicleDef>, IMaterialCacheTarget,
   /// Index based caching for various vehicle arrays. Provides faster lookup than Def dictionary lookup.
   /// </summary>
   /// <remarks>Assigned on startup, may not be the same across different mod lists.</remarks>
-  public int DefIndex { get; set; }
+  public int DefIndex { get; set; } = -1;
+
+  // TODO 1.8 - Remove non-explicit setter (up above)
+  int IDefIndex<VehicleDef>.DefIndex { get => DefIndex; set => DefIndex = value; }
+
+  VehicleDef IDefIndex<VehicleDef>.Def => this;
 
   /// <summary>
   /// Padding adjustment for regions, defining reachability based on vehicle size and how close
@@ -706,6 +711,8 @@ public class VehicleDef : ThingDef, IDefIndex<VehicleDef>, IMaterialCacheTarget,
   {
     Portrait?.Dispose();
     Portrait = null;
+    DefIndexManager.Remove(this);
+    GC.SuppressFinalize(this);
   }
 
   (int width, int height) IBlitTarget.TextureSize(in BlitRequest request)

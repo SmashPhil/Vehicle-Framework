@@ -1,8 +1,8 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using RimWorld;
 using RimWorld.Planet;
 using SmashTools;
+using SmashTools.Collections;
 using UnityEngine;
 
 namespace Vehicles.World;
@@ -22,7 +22,7 @@ public class WorldGridOwners : GridOwnerList<WorldGridOwners.PathConfig>
   // Accessed from Init, already locked for the duration of owner generation
   protected override void GenerateConfigs()
   {
-    configs = new PathConfig[vehicleDefs.Count];
+    configs = new DefList<PathConfig, VehicleDef>(vehicleDef => new PathConfig(vehicleDef));
     foreach (VehicleDef vehicleDef in vehicleDefs)
     {
       configs[vehicleDef.DefIndex] = new PathConfig(vehicleDef);

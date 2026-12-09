@@ -5,6 +5,7 @@ using CoreLib.Collections;
 using CoreLib.PathFinding;
 using JetBrains.Annotations;
 using SmashTools;
+using SmashTools.Collections;
 
 namespace Vehicles;
 
@@ -12,17 +13,20 @@ namespace Vehicles;
 public sealed class PathDataContainer : IDisposable
 {
   private readonly IPathingManager manager;
-  private readonly List<VehicleDef> vehicleDefs;
+  private readonly IPathGridCalculator calculator;
+  private readonly IPathFinder<PathSettings> pathFinder;
 
-  private readonly PathData[] pathDatas;
+  private readonly DefList<PathData, VehicleDef> pathDatas;
 
   private VehicleDef buildingFor;
 
-  public PathDataContainer(IPathingManager manager, List<VehicleDef> vehicleDefs)
+  public PathDataContainer(IPathingManager manager, IPathGridCalculator calculator,
+    [CanBeNull] IPathFinder<PathSettings> pathFinder = null)
   {
     this.manager = manager;
-    this.vehicleDefs = vehicleDefs;
-    pathDatas = new PathData[vehicleDefs.Count];
+    this.calculator = calculator;
+    this.pathFinder = pathFinder;
+    pathDatas = new DefList<PathData, VehicleDef>(CreatePathData, DestroyPathData);
   }
 
   public PathData this[int index] => pathDatas[index];
@@ -39,11 +43,11 @@ public sealed class PathDataContainer : IDisposable
         return null;
       }
 #endif
-      return pathDatas[def.DefIndex];
+      return pathDatas[def];
     }
   }
 
-  public ReadOnlyArray<PathData> AllPathData => new(pathDatas);
+  public ReadOnlyArray<PathData> AllPathData => pathDatas.ReadOnly;
 
   public void Dispose()
   {
@@ -53,17 +57,26 @@ public sealed class PathDataContainer : IDisposable
     }
   }
 
-  public void GenerateAllPathData(IPathGridCalculator calculator, [CanBeNull] IPathFinder<PathSettings> pathFinder = null)
+  public void GenerateAllPathData(List<VehicleDef> vehicleDefs)
   {
     // All vehicles need path data (even aerial vehicles for landing)
     foreach (VehicleDef vehicleDef in vehicleDefs)
     {
-      pathDatas[vehicleDef.DefIndex] = CreatePathData(calculator, vehicleDef, pathFinder);
+      pathDatas[vehicleDef] = CreatePathData(vehicleDef);
     }
   }
 
-  private PathData CreatePathData(IPathGridCalculator calculator, VehicleDef vehicleDef,
-    [CanBeNull] IPathFinder<PathSettings> pathFinder)
+  private void DestroyPathData(PathData pathData)
+  {
+    // Try to hand off region data to avoid disposal of shared grid.
+    if (manager.GridOwners.IsOwner(pathData.VehicleDef))
+    {
+      manager.GridOwners.ForfeitOwnershipForTeardown(pathData.VehicleDef);
+    }
+    pathData.Dispose();
+  }
+
+  private PathData CreatePathData(VehicleDef vehicleDef)
   {
     PathData pathData;
     using (new ScopedRollback<VehicleDef>(ref buildingFor, vehicleDef))
@@ -88,7 +101,7 @@ public sealed class PathDataContainer : IDisposable
         pathData.RegionData = pathDatas[ownerDef.DefIndex].RegionData;
       }
 
-      pathDatas[vehicleDef.DefIndex] = pathData;
+      pathDatas[vehicleDef] = pathData;
     }
     pathData.PostInit();
     return pathData;
@@ -103,15 +116,17 @@ public sealed class PathDataContainer : IDisposable
 public sealed class PathData : IDisposable
 {
   private readonly IPathingManager manager;
-  private readonly VehicleDef vehicleDef;
+  private bool disposed;
 
   internal PathData(IPathingManager manager, VehicleDef vehicleDef)
   {
     this.manager = manager;
-    this.vehicleDef = vehicleDef;
+    VehicleDef = vehicleDef;
   }
 
-  public bool IsOwner => manager.GridOwners.IsOwner(vehicleDef);
+  public VehicleDef VehicleDef { get; }
+
+  public bool IsOwner => manager.GridOwners.IsOwner(VehicleDef);
 
   /// <summary>
   /// Region grid is currently disabled.
@@ -153,7 +168,16 @@ public sealed class PathData : IDisposable
 
   public void Dispose()
   {
+    if (disposed)
+      return;
+
+    disposed = true;
     VehiclePathGrid?.Dispose();
-    RegionData?.Dispose();
+    VehiclePathGrid = null;
+    if (IsOwner)
+    {
+      RegionData?.Dispose();
+    }
+    RegionData = null;
   }
 }

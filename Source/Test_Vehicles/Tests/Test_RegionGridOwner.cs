@@ -92,8 +92,8 @@ internal sealed class Test_RegionGridOwner
       this.map = map;
 
       GridOwners = new MapGridOwners(this, vehicleDefs);
-      PathDataContainer = new PathDataContainer(this, vehicleDefs);
-      PathDataContainer.GenerateAllPathData(new MockCalculator());
+      PathDataContainer = new PathDataContainer(this, new MockCalculator());
+      PathDataContainer.GenerateAllPathData(vehicleDefs);
     }
 
     public PathDataContainer PathDataContainer { get; }

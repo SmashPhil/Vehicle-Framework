@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DevTools.Testing;
+using SmashTools;
+using SmashTools.Collections;
 using UnityEngine.Assertions;
 using Verse;
 using TestType = DevTools.Testing.TestType;
@@ -71,8 +73,8 @@ internal sealed class Test_MapGridOwners
   [TestDescription("Checking ownership by def index identifies the owner among defs that share a region grid.")]
   private void IsOwnerById()
   {
-    Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
-    Expect.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB.DefIndex));
+    Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA));
+    Expect.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB));
   }
 
   [Test]
@@ -105,11 +107,11 @@ internal sealed class Test_MapGridOwners
   [TestDescription("Transferring ownership to a piggy makes it the sole region grid owner.")]
   private void TransferOwnershipToPiggy()
   {
-    Assert.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
-    Assert.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB.DefIndex));
+    Assert.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA));
+    Assert.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB));
     pathing.GridOwners.TransferOwnership(VehicleDefB);
-    Expect.IsFalse(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
-    Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefB.DefIndex));
+    Expect.IsFalse(pathing.GridOwners.IsOwner(VehicleDefA));
+    Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefB));
   }
 
   [Test, TestCategory(TestCategoryNames.Multithreading)]
@@ -151,38 +153,38 @@ internal sealed class Test_MapGridOwners
   [TestDescription("Transferring ownership to the current owner preserves the existing ownership.")]
   private void TransferOwnershipExistingOwner()
   {
-    Assert.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
-    Assert.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB.DefIndex));
+    Assert.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA));
+    Assert.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB));
     pathing.GridOwners.TransferOwnership(VehicleDefA);
-    Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
-    Expect.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB.DefIndex));
+    Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA));
+    Expect.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB));
   }
 
   [Test]
   [TestDescription("Forfeiting ownership succeeds when a piggy has an enabled path grid and can take over.")]
   private void TryForfeitOwnershipToPiggy()
   {
-    Assert.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
-    Assert.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB.DefIndex));
+    Assert.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA));
+    Assert.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB));
     Assert.IsTrue(pathing.GridOwners.TryForfeitOwnership(VehicleDefA));
-    Expect.IsFalse(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
-    Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefB.DefIndex));
+    Expect.IsFalse(pathing.GridOwners.IsOwner(VehicleDefA));
+    Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefB));
   }
 
   [Test]
   [TestDescription("Forfeiting ownership fails when the only piggy's path grid is disabled.")]
   private void TryForfeitOwnershipNoPiggy()
   {
-    Assert.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
-    Assert.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB.DefIndex));
+    Assert.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA));
+    Assert.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB));
     pathing.Release(VehicleDefB);
     Assert.IsFalse(pathing.GetPathGrid(VehicleDefB).Enabled);
     // Vehicle A will still retain ownership, but forfeiting ownership is usually followed up with
     // disabling the path grid / region grid, so it will transfer ownership whenever a piggy
     // enables its path grid.
     Assert.IsFalse(pathing.GridOwners.TryForfeitOwnership(VehicleDefA));
-    Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
-    Expect.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB.DefIndex));
+    Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA));
+    Expect.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB));
   }
 
   private sealed class TestMapGridOwners(IPathingManager pathing, List<VehicleDef> vehicleDefs)
@@ -195,15 +197,17 @@ internal sealed class Test_MapGridOwners
   {
     private readonly Map map;
 
+    private readonly MockCalculator calculator = new();
+
     public MockPathingManager(Map map, List<VehicleDef> vehicleDefs)
     {
       this.map = map;
 
-      PathGrids = new VehiclePathGrid[vehicleDefs.Count];
+      PathGrids = new DefList<VehiclePathGrid, VehicleDef>(CreatePathGrid, DestroyPathGrid);
       RegionData = new RegionData(this, vehicleDefs[0], pathFinder: null);
       foreach (VehicleDef vehicleDef in vehicleDefs)
       {
-        PathGrids[vehicleDef.DefIndex] = new VehiclePathGrid(this, vehicleDef, new MockCalculator());
+        PathGrids[vehicleDef] = CreatePathGrid(vehicleDef);
       }
 
       GridOwners = new MapGridOwners(this, vehicleDefs);
@@ -220,11 +224,21 @@ internal sealed class Test_MapGridOwners
 
     private RegionData RegionData { get; }
 
-    private VehiclePathGrid[] PathGrids { get; }
+    private DefList<VehiclePathGrid, VehicleDef> PathGrids { get; }
 
     Map IPathingManager.Map => map;
 
     public MapGridOwners GridOwners { get; }
+
+    private static void DestroyPathGrid(VehiclePathGrid pathGrid)
+    {
+      pathGrid.Dispose();
+    }
+
+    private VehiclePathGrid CreatePathGrid(VehicleDef vehicleDef)
+    {
+      return new VehiclePathGrid(this, vehicleDef, calculator);
+    }
 
     public void Release(VehicleDef vehicleDef)
     {

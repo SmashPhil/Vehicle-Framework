@@ -14,6 +14,7 @@ using LudeonTK;
 using RimWorld;
 using RimWorld.Planet;
 using SmashTools;
+using SmashTools.Collections;
 using SmashTools.PathFinder.World;
 using SmashTools.Performance;
 using Unity.Collections;
@@ -41,7 +42,10 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
   /// <summary>
   /// Store entire pathGrid for each <see cref="VehicleDef"/>
   /// </summary>
+  [Obsolete("Use indexer instead, this array reference can grow stale if anyone creates a VehicleDef at runtime.")]
   public readonly PathGrid[] pathGrids;
+
+  private readonly DefList<PathGrid, VehicleDef> pathGridList;
 
   public readonly WorldVehicleReachability reachability;
 
@@ -96,7 +100,6 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
 
     this.FillEventsEnum();
     this.world = world;
-    pathGrids = new PathGrid[DefDatabase<VehicleDef>.DefCount];
     recalculating = new Ref<bool>();
     int tileCount = Find.WorldGrid.TilesCount;
     tiles = new TileData[tileCount];
@@ -105,7 +108,11 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
     winter = new DoubleBuffer<NativeArray<float>>(
       a: new NativeArray<float>(tileCount, Allocator.Persistent),
       b: new NativeArray<float>(tileCount, Allocator.Persistent));
-    ResetPathGrid();
+    pathGridList = new DefList<PathGrid, VehicleDef>(CreatePathGrid, DestroyPathGrid);
+    pathGridList.Populate(DefDatabase<VehicleDef>.AllDefs);
+#pragma warning disable CS0618 // Type or member is obsolete
+    pathGrids = (PathGrid[])AccessTools.Field(typeof(DefList<PathGrid, VehicleDef>), "array").GetValue(pathGridList);
+#pragma warning restore CS0618 // Type or member is obsolete
     reachability = new WorldVehicleReachability(this);
   }
 
@@ -116,7 +123,7 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
 
   public Ref<bool>.ReadOnly Recalculating => recalculating.View;
 
-  public PathGrid this[VehicleDef vehicleDef] => pathGrids[vehicleDef.DefIndex];
+  public PathGrid this[VehicleDef vehicleDef] => pathGridList[vehicleDef];
 
   /// <summary>
   /// Day of year at 0 longitude for recalculating pathGrids
@@ -125,13 +132,14 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
 
   public EventManager<Event> EventRegistry { get; set; }
 
-  private void ResetPathGrid()
+  private static void DestroyPathGrid(PathGrid pathGrid)
   {
-    foreach (VehicleDef vehicleDef in DefDatabase<VehicleDef>.AllDefsListForReading)
-    {
-      pathGrids[vehicleDef.DefIndex]?.Dispose();
-      pathGrids[vehicleDef.DefIndex] = new PathGrid(vehicleDef, Find.WorldGrid.TilesCount);
-    }
+    pathGrid.Dispose();
+  }
+
+  private static PathGrid CreatePathGrid(VehicleDef vehicleDef)
+  {
+    return new PathGrid(vehicleDef, Find.WorldGrid.TilesCount);
   }
 
   /// <summary>
@@ -172,7 +180,7 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
     recalculating.Value = false;
 
     winter.Swap();
-    foreach (PathGrid pathGrid in pathGrids)
+    foreach (PathGrid pathGrid in pathGridList)
     {
       pathGrid.CostsRecalculated();
     }
@@ -209,13 +217,13 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
         List<PlanetTile> neighbors = [];
         Find.WorldGrid.GetTileNeighbors(tile, neighbors);
 
-        float cost = pathGrids[DebugHelper.World.VehicleDef.DefIndex][tile];
+        float cost = pathGridList[DebugHelper.World.VehicleDef][tile];
         Find.World.debugDrawer.FlashTile(tile, colorPct: cost * 10 / ImpassableMovementDifficulty,
           text: cost.ToString(CultureInfo.InvariantCulture), duration: 15);
         foreach (PlanetTile neighborTile in neighbors)
         {
           Find.World.debugDrawer.FlashTile(neighborTile,
-            text: pathGrids[DebugHelper.World.VehicleDef.DefIndex][neighborTile]
+            text: pathGridList[DebugHelper.World.VehicleDef][neighborTile]
              .ToString(CultureInfo.InvariantCulture), duration: 30);
         }
       }
@@ -273,7 +281,7 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
   public bool Passable(PlanetTile tile, VehicleDef vehicleDef)
   {
     return Find.WorldGrid.InBounds(tile) &&
-           pathGrids[vehicleDef.DefIndex][tile] < ImpassableMovementDifficulty;
+           pathGridList[vehicleDef][tile] < ImpassableMovementDifficulty;
   }
 
   /// <summary>
@@ -284,7 +292,7 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
   public bool PassableFast(PlanetTile tile, VehicleDef vehicleDef)
   {
     Assert.IsTrue(Find.WorldGrid.InBounds(tile));
-    return pathGrids[vehicleDef.DefIndex][tile] < ImpassableMovementDifficulty;
+    return pathGridList[vehicleDef][tile] < ImpassableMovementDifficulty;
   }
 
   /// <summary>
@@ -294,7 +302,7 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
   /// <param name="vehicleDef"></param>
   public float PerceivedMovementDifficultyAt(PlanetTile tile, VehicleDef vehicleDef)
   {
-    return pathGrids[vehicleDef.DefIndex][tile];
+    return pathGridList[vehicleDef][tile];
   }
 
   /// <summary>
@@ -347,7 +355,7 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
     }
     if (!Find.WorldGrid.InBounds(tile))
       return GridState.None;
-    PathGrid pathGrid = pathGrids[vehicleDef.DefIndex];
+    PathGrid pathGrid = pathGridList[vehicleDef];
     float before = pathGrid[tile.tileId];
     float after = CalculatedMovementDifficultyAt(tile, vehicleDef);
     pathGrid[tile.tileId] = after;
@@ -411,7 +419,7 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
         VehicleDef vehicleDef = vehicleDefs[i];
         JobHandle pathHandle = new ComputePathGridJob(new ComputePathGridJob.Data(vehicleDef)
         {
-          pathGrid = pathGrids[vehicleDef.DefIndex], tileData = tiles, isCoastal = isCoastal, winter = winter.Write
+          pathGrid = pathGridList[vehicleDef], tileData = tiles, isCoastal = isCoastal, winter = winter.Write
         }).ScheduleParallel(Find.WorldGrid.TilesCount, UnityData.GetIdealBatchCount(Find.WorldGrid.TilesCount),
           dependency: handle);
         if (GridOwners.World.IsOwner(vehicleDef))
@@ -586,12 +594,12 @@ public sealed class WorldVehiclePathGrid : WorldComponent, IEventManager<WorldVe
     isCoastal.Dispose();
     winter.Dispose();
     winter = null;
-    for (int i = 0; i < pathGrids.Length; i++)
+    for (int i = 0; i < pathGridList.Length; i++)
     {
-      if (pathGrids[i] is { } pathGrid)
+      if (pathGridList[i] is { } pathGrid)
       {
         pathGrid.Dispose();
-        pathGrids[i] = null;
+        pathGridList[i] = null;
       }
     }
     reachability.Dispose();

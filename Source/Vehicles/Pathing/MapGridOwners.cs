@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Linq;
+using SmashTools.Collections;
 using UnityEngine;
 using Verse;
 
@@ -17,13 +18,13 @@ public class MapGridOwners : GridOwnerList<MapGridOwners.PathConfig>
 
   protected override bool CanTransferOwnershipTo(VehicleDef vehicleDef)
   {
-    return pathing.GetPathGrid(vehicleDef).Enabled;
+    return pathing.GetPathGrid(vehicleDef) is { Enabled: true };
   }
 
   // Accessed from Init, already locked for the duration of owner generation
   protected override void GenerateConfigs()
   {
-    configs = new PathConfig[vehicleDefs.Count];
+    configs = new DefList<PathConfig, VehicleDef>(vehicleDef => new PathConfig(vehicleDef));
     foreach (VehicleDef vehicleDef in vehicleDefs)
     {
       configs[vehicleDef.DefIndex] = new PathConfig(vehicleDef);

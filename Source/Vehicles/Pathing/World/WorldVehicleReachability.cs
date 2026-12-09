@@ -7,6 +7,7 @@ using JetBrains.Annotations;
 using RimWorld;
 using RimWorld.Planet;
 using SmashTools;
+using SmashTools.Collections;
 using SmashTools.Performance;
 using Unity.Collections;
 using Unity.Jobs;
@@ -23,13 +24,13 @@ public sealed class WorldVehicleReachability : IDisposable
 {
   private readonly WorldVehiclePathGrid pathGrid;
 
-  private WorldRegionGrid[] regionGrids;
+  private DefList<WorldRegionGrid, VehicleDef> regionGrids;
 
   public WorldVehicleReachability(WorldVehiclePathGrid pathGrid)
   {
     this.pathGrid = pathGrid;
-    regionGrids = new WorldRegionGrid[DefDatabase<VehicleDef>.DefCount];
-    InitReachabilityGrid();
+    regionGrids = new DefList<WorldRegionGrid, VehicleDef>(CreateRegionGrid, DestroyWorldRegionGrid);
+    regionGrids.Populate(GridOwners.World.AllOwners);
     pathGrid.AddEvent(WorldVehiclePathGrid.Event.RecalculateFinished, Complete);
   }
 
@@ -37,27 +38,29 @@ public sealed class WorldVehicleReachability : IDisposable
   {
     // TODO VF-48: Implement lazy generation for region grids
     VehicleDef ownerDef = GridOwners.World.GetOwner(vehicleDef);
-    return regionGrids[ownerDef.DefIndex];
+    return regionGrids[ownerDef];
   }
 
   public int GetRegionId(VehicleDef vehicleDef, int tile)
   {
     VehicleDef ownerDef = GridOwners.World.GetOwner(vehicleDef);
-    return regionGrids[ownerDef.DefIndex].GetRegionId(tile);
+    return regionGrids[ownerDef].GetRegionId(tile);
   }
 
-  private void InitReachabilityGrid()
+  private static void DestroyWorldRegionGrid(WorldRegionGrid regionGrid)
   {
-    foreach (VehicleDef ownerDef in GridOwners.World.AllOwners)
-    {
-      regionGrids[ownerDef.DefIndex] = new WorldRegionGrid(ownerDef);
-    }
+    regionGrid?.Dispose();
+  }
+
+  private static WorldRegionGrid CreateRegionGrid(VehicleDef vehicleDef)
+  {
+    return GridOwners.World.IsOwner(vehicleDef) ? new WorldRegionGrid(vehicleDef) : null;
   }
 
   internal JobHandle ScheduleRegeneration(VehicleDef vehicleDef, in NativeArray<float> pathCosts,
     JobHandle dependency = default)
   {
-    WorldRegionGrid regionGrid = regionGrids[vehicleDef.DefIndex];
+    WorldRegionGrid regionGrid = regionGrids[vehicleDef];
     Assert.IsNotNull(regionGrid);
     return regionGrid.ScheduleRegeneration(pathCosts, dependency);
   }
@@ -66,7 +69,7 @@ public sealed class WorldVehicleReachability : IDisposable
   {
     foreach (VehicleDef vehicleDef in GridOwners.World.AllOwners)
     {
-      regionGrids[vehicleDef.DefIndex].WriteComplete();
+      regionGrids[vehicleDef].WriteComplete();
     }
   }
 
@@ -101,7 +104,7 @@ public sealed class WorldVehicleReachability : IDisposable
       return false;
     }
     VehicleDef ownerDef = GridOwners.World.GetOwner(vehicleDef);
-    return regionGrids[ownerDef.DefIndex].CanReach(startTile, destTile);
+    return regionGrids[ownerDef].CanReach(startTile, destTile);
   }
 
   public void Dispose()

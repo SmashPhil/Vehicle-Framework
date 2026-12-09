@@ -1,7 +1,7 @@
-﻿using DevTools.Testing;
+using System;
+using DevTools.Testing;
 using RimWorld;
 using SmashTools;
-using System;
 using UnityEngine.Assertions;
 using Verse;
 using Verse.AI;
@@ -42,6 +42,51 @@ internal sealed class Test_VehiclePawn_Pathing
     FloatMenuOptionProvider_OrderVehicle.PawnGotoAction(gotoLoc, group.vehicle, gotoLoc,
       Rot8.North);
     Assert.AreEqual(JobDefOf.Goto, group.vehicle.jobs.curJob.def);
+  }
+
+  [Test]
+  [TestDescription("A vehicle ordered to the map edge exits when it reaches the closest outward-facing position.")]
+  private void OrderGotoExitsMapEdge(
+    [ParametersSource(typeof(Test_MapTest), nameof(Test_MapTest.VehicleSizes))] IntVec2 size)
+  {
+    Map map = Find.CurrentMap;
+    using ThreadDisabler threads = new(map);
+    using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(new VehicleGroup.MockSettings
+    {
+      permissions = VehiclePermissions.Mobile | VehiclePermissions.Autonomous,
+      size = size
+    });
+    VehiclePawn vehicle = group.vehicle;
+    // The north exit grid extends one cell inward from the map edge.
+    IntVec3 exitCell = new(map.Center.x, 0, map.Size.z - 2);
+    int northOffset = vehicle.VehicleRect(IntVec3.Zero, Rot4.North).maxZ;
+    IntVec3 destination = exitCell - IntVec3.North * northOffset;
+    IntVec3 start = destination - IntVec3.North;
+    TestUtils.PrepareArea(map, start, vehicle.VehicleDef);
+    GenSpawn.Spawn(vehicle, start, map, Rot4.North);
+    vehicle.ignition.Drafted = true;
+
+    using VehiclePathFollower.SynchronousPathScope pathScope = new(group.vehicle.vehiclePather);
+
+    // Enable RimWorld's exit grid for the home test map while ticking only the vehicle.
+    using ScopedFieldRollback<ExitMapGrid, bool> enabled = new(map.exitMapGrid, "mapUsesExitGrid", true);
+    using ScopedFieldRollback<ExitMapGrid, int> checkedTick =
+      new(map.exitMapGrid, "lastCheckedMapTick", GenTicks.TicksGame);
+
+    Assert.IsTrue(map.exitMapGrid.IsExitCell(exitCell));
+    Assert.IsFalse(map.exitMapGrid.IsExitCell(exitCell - IntVec3.North));
+    FloatMenuOptionProvider_OrderVehicle.PawnGotoAction(exitCell, vehicle, destination, Rot8.North);
+    Assert.AreEqual(JobDefOf.Goto, vehicle.CurJobDef,
+      $"Vehicle at {vehicle.Position} did not start its goto to {destination}.");
+    Assert.IsTrue(vehicle.CurJob.exitMapOnArrival);
+    for (int i = 0; i < 3 * VehiclePathFollower.MaxMoveTicks && vehicle.Spawned &&
+      vehicle.CurJobDef == JobDefOf.Goto; i++)
+    {
+      vehicle.DoTick();
+    }
+
+    Expect.IsFalse(vehicle.Spawned,
+      $"The vehicle stayed on the map at {vehicle.Position} after moving toward {destination}.");
   }
 
   [Test]

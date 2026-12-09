@@ -1,5 +1,6 @@
 ﻿using System.Text;
 using RimWorld;
+using SmashTools.Collections;
 using UnityEngine;
 using UnityEngine.Assertions;
 using Verse;
@@ -9,7 +10,7 @@ namespace Vehicles
   [StaticConstructorOnStartup]
   public static class HealthHelper
   {
-    private static readonly (int, string)[] cachedVehicleHealths;
+    private static readonly DefList<(int, string), VehicleDef> cachedVehicleHealths;
 
     // Vanilla doesn't define these in their DefOf file
     private static readonly DamageArmorCategoryDef bluntArmor;
@@ -17,8 +18,7 @@ namespace Vehicles
 
     static HealthHelper()
     {
-      cachedVehicleHealths = new (int, string)[DefDatabase<VehicleDef>.AllDefsListForReading.Count];
-
+      cachedVehicleHealths = new DefList<(int, string), VehicleDef>();
       bluntArmor = DefDatabase<DamageArmorCategoryDef>.GetNamed("Blunt");
       heatArmor = DefDatabase<DamageArmorCategoryDef>.GetNamed("Heat");
 
@@ -56,7 +56,7 @@ namespace Vehicles
     public static (int current, int max, string explanation) GetTotalHealth(
       this VehicleDef vehicleDef)
     {
-      (int health, string explanation) result = cachedVehicleHealths[vehicleDef.DefIndex];
+      (int health, string explanation) result = cachedVehicleHealths[vehicleDef];
       if (result.health == 0)
       {
         result.health = 0;
@@ -87,7 +87,7 @@ namespace Vehicles
           explanation.AppendLine();
         }
         result.explanation = explanation.ToString();
-        cachedVehicleHealths[vehicleDef.DefIndex] = result;
+        cachedVehicleHealths[vehicleDef] = result;
       }
       return (result.health, result.health, result.explanation);
     }

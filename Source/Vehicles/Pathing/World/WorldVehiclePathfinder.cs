@@ -308,8 +308,7 @@ public class WorldVehiclePathfinder : WorldComponent, IDisposable
   /// </summary>
   private float TileTypeCost(int tile, List<VehicleDef> vehicleDefs)
   {
-    float cost = vehicleDefs.Max(vehicleDef =>
-      WorldVehiclePathGrid.Instance.pathGrids[vehicleDef.DefIndex][tile]);
+    float cost = vehicleDefs.Max(vehicleDef => WorldVehiclePathGrid.Instance[vehicleDef][tile]);
     return cost;
   }
 

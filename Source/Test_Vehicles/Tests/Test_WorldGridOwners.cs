@@ -72,8 +72,8 @@ internal sealed class Test_WorldGridOwners
   private void IsOwnerById()
   {
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsTrue(owners.IsOwner(vehicleDefA.DefIndex));
-    Expect.IsFalse(owners.IsOwner(vehicleDefB.DefIndex));
+    Expect.IsTrue(owners.IsOwner(vehicleDefA));
+    Expect.IsFalse(owners.IsOwner(vehicleDefB));
   }
 
   [Test]
