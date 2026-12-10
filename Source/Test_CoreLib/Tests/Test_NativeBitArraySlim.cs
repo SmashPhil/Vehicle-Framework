@@ -63,6 +63,20 @@ internal class Test_NativeBitArraySlim
     Assert.IsTrue(bitArray.IsSet(pos: 5));
   }
 
+  [TestCase(false, true)]
+  [TestCase(true, false)]
+  public void Flip(bool previousValue, bool expectedChanged)
+  {
+    const int Pos = 5;
+    using NativeBitArraySlim bitArray = new(numBits: Length, Allocator.Temp);
+    bitArray.Set(Pos, previousValue);
+
+    bool changed = bitArray.Flip(Pos);
+
+    Assert.AreEqual(expectedChanged, changed);
+    Assert.IsTrue(bitArray.IsSet(Pos));
+  }
+
   [Test]
   public void IsSetReadOnly()
   {

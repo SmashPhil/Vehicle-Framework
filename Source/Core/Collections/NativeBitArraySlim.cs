@@ -111,6 +111,31 @@ public unsafe struct NativeBitArraySlim : INativeDisposable
   }
 
   /// <summary>
+  /// Set the bit at <paramref name="pos"/> to <see langword="true"/>
+  /// </summary>
+  /// <param name="pos">index of bit to set</param>
+  /// <param name="value">value to set bit to</param>
+  /// <returns>
+  /// <see langword="true"/> if the bit was newly set to <see langword="true"/>; otherwise <see langword="false"/>
+  /// </returns>
+  public bool Flip(int pos)
+  {
+#if ENABLE_UNITY_COLLECTIONS_CHECKS
+      if ((uint)pos >= (uint)Length)
+        throw new IndexOutOfRangeException($"Index {pos} is out of range (must be between 0 and {Length - 1}).");
+
+      AtomicSafetyHandle.CheckWriteAndThrow(m_Safety);
+#endif
+
+    int index = pos >> 6;
+    ulong bit = 1UL << pos;
+    ulong word = m_Buffer[index];
+    bool old = (word & bit) != 0;
+    m_Buffer[index] = (ulong)((long)word & ~(long)bit | -1 & (long)bit);
+    return !old;
+  }
+
+  /// <summary>
   /// Check if bit at <paramref name="pos"/> is set.
   /// </summary>
   /// <param name="pos">
@@ -128,8 +153,8 @@ public unsafe struct NativeBitArraySlim : INativeDisposable
 #endif
 
     int index = pos >> 6;
-    ulong num = 1UL << pos;
-    return (m_Buffer[index] & num) > 0UL;
+    ulong bit = 1UL << pos;
+    return (m_Buffer[index] & bit) > 0UL;
   }
 
   public static bool IsSet(ulong* bits, int pos)
