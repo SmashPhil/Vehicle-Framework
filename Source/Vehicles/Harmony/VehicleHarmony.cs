@@ -31,7 +31,7 @@ public static class VehicleHarmony
   internal static string BuildDatePath =>
     Path.Combine(VehicleMod.metaData.RootDir.FullName, "BuildDate.txt");
 
-  public static List<VehicleDef> AllMoveableVehicleDefs { get; internal set; }
+  public static List<VehicleDef> AllMoveableVehicleDefs { get; private set; }
 
   static VehicleHarmony()
   {

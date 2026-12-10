@@ -6,6 +6,7 @@ namespace CoreLib.Performance;
 [PublicAPI]
 public abstract class AsyncAction
 {
+  // TODO 1.8 - Remove
   public virtual bool LongOperation => false;
 
   public virtual bool IsValid => true;
