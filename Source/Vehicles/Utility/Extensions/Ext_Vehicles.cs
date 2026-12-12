@@ -928,6 +928,36 @@ public static class Ext_Vehicles
   }
 
   /// <summary>
+  /// Ensures the required hitbox rectangles for <paramref name="vehicleDef"/> are standable at
+  /// <paramref name="position"/>.
+  /// </summary>
+  [Pure]
+  public static bool CellRectStandable(this VehicleDef vehicleDef, Map map, IntVec3 position,
+    DestinationHitboxReq hitboxReq)
+  {
+    if (hitboxReq == DestinationHitboxReq.MinSize)
+    {
+      int minSize = Mathf.Min(vehicleDef.Size.x, vehicleDef.Size.z);
+      CellRect minRect = CellRect.CenteredOn(position, Mathf.FloorToInt(minSize / 2f));
+      for (int z = minRect.minZ; z <= minRect.maxZ; z++)
+      {
+        for (int x = minRect.minX; x <= minRect.maxX; x++)
+        {
+          if (!new IntVec3(x, 0, z).Standable(vehicleDef, map))
+            return false;
+        }
+      }
+      return true;
+    }
+
+    bool rectNorth = vehicleDef.CellRectStandable(map, position, Rot4.North);
+    if (hitboxReq == DestinationHitboxReq.AnyRotation)
+      return rectNorth || vehicleDef.CellRectStandable(map, position, Rot4.East);
+
+    return rectNorth && vehicleDef.CellRectStandable(map, position, Rot4.East);
+  }
+
+  /// <summary>
   /// Determine if <paramref name="cell"/> is able to fit the width of <paramref name="vehicleDef"/>
   /// </summary>
   [Pure]
