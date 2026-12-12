@@ -1,9 +1,11 @@
-﻿using System.Linq;
+﻿using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using DevTools.Testing;
 using HarmonyLib;
 using RimWorld;
 using RimWorld.Planet;
+using UnityEngine;
 using UnityEngine.Assertions;
 using Vehicles.World;
 using Verse;
@@ -307,5 +309,91 @@ internal sealed class Test_VehicleCaravan_EnterMap
     Expect.IsTrue(group.vehicle.Spawned);
     Expect.IsNull(Find.WorldObjects.PlayerControlledCaravanAt(tile));
     Expect.IsNull(Find.World.GetComponent<VehicleWorldObjectsHolder>().VehicleCaravanObject(group.vehicle));
+  }
+
+  [Test]
+  private void VehicleEdgeSpawnFootprint()
+  {
+    const int SpawnAttempts = 10;
+
+    PlanetTile tile = GetValidCampTile();
+    using GenStepWarningDisabler wd = new();
+    Map map = GetOrGenerateMapUtility.GetOrGenerateMap(tile, TestMapSize, WorldObjectDefOf.Camp);
+    map.Parent.SetFaction(Faction.OfPlayer);
+    using ScopeWorldObject mapScope = new(map.Parent);
+    DebugHelper.DestroyArea(CellRect.WholeMap(map), map, TerrainDefOf.Concrete);
+
+    using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(new VehicleGroup.MockSettings
+    {
+      permissions = VehiclePermissions.Mobile,
+      size = new IntVec2(5, 3),
+      drivers = 1
+    });
+    group.BoardAll();
+
+    VehiclePawn vehicle = group.vehicle;
+    int max = Mathf.Max(vehicle.VehicleDef.Size.x, vehicle.VehicleDef.Size.z);
+    int min = Mathf.Min(vehicle.VehicleDef.Size.x, vehicle.VehicleDef.Size.z);
+    CellRect cellRect = CellRect.FromLimits(min, min, map.Size.x - min - 1, map.Size.z - max - 1);
+    List<Thing> walls = [];
+    foreach (IntVec3 cell in cellRect.EdgeCells)
+    {
+      Thing wall = ThingMaker.MakeThing(ThingDefOf.Wall, GenStuff.DefaultStuffFor(ThingDefOf.Wall));
+      GenSpawn.Spawn(wall, cell, map);
+      walls.Add(wall);
+    }
+
+    try
+    {
+      for (int attempt = 0; attempt < SpawnAttempts; attempt++)
+      {
+        try
+        {
+          VehicleCaravan caravan = CaravanHelper.MakeVehicleCaravan([vehicle], Faction.OfPlayer, tile, true);
+          using ScopeWorldObject caravanScope = new(caravan);
+          EnterMapUtilityVehicles.EnterMap(caravan, map,
+            new EnterMapUtilityVehicles.SpawnParams(CaravanEnterMode.Edge));
+
+          Assert.IsTrue(vehicle.Spawned);
+          Assert.IsTrue(CellFinderExtended.TryRandomClosewalkCellNear(vehicle.Position, map,
+            vehicle.VehicleDef, 1, out _, c => c != vehicle.Position));
+        }
+        finally
+        {
+          vehicle.DeSpawn();
+        }
+      }
+    }
+    finally
+    {
+      foreach (Thing wall in walls)
+      {
+        wall.Destroy();
+      }
+      walls.Clear();
+    }
+  }
+
+  [Test]
+  [TestDescription("Edge-cell fallback does not return an unpadded perimeter cell for a large vehicle.")]
+  private void EdgeCellFallbackPadsVehicleHitbox()
+  {
+    PlanetTile tile = GetValidCampTile();
+    using GenStepWarningDisabler wd = new();
+    Map map = GetOrGenerateMapUtility.GetOrGenerateMap(tile, TestMapSize, WorldObjectDefOf.Camp);
+    using ScopeWorldObject mapScope = new(map.Parent);
+    using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(new VehicleGroup.MockSettings
+    {
+      permissions = VehiclePermissions.Mobile,
+      size = new IntVec2(5, 3),
+      drivers = 1
+    });
+
+    bool found = CellFinderExtended.TryFindRandomEdgeCellWith(
+      cell => cell.x == 0 || cell.z == 0 || cell.x == map.Size.x - 1 || cell.z == map.Size.z - 1,
+      map, Rot4.North, group.vehicle.VehicleDef, 0f, out IntVec3 result);
+
+    Assert.IsFalse(found, $"Found an edge cell that cannot fit the vehicle footprint: {result}");
+    Assert.AreEqual(IntVec3.Invalid, result);
   }
 }
