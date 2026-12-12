@@ -39,6 +39,10 @@ internal sealed class Test_DeferredGridGeneration
   [OneTimeTearDown]
   private void ReleaseNonPlayerFaction()
   {
+    if (nonPlayerFaction != null)
+    {
+      Find.CurrentMap.pawnDestinationReservationManager.Notify_FactionRemoved(nonPlayerFaction);
+    }
     nonPlayerFaction = null;
   }
 
