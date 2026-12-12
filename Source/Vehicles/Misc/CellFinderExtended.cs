@@ -375,9 +375,10 @@ public static class CellFinderExtended
 		{
 			try
 			{
-				if (validator(cell))
+        IntVec3 paddedCell = cell.PadForHitbox(map, largestVehicleDef);
+				if (validator(paddedCell))
 				{
-					result = cell;
+					result = paddedCell;
 					return true;
 				}
 			}
