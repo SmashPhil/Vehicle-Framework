@@ -239,7 +239,7 @@ public static class EnterMapUtilityVehicles
 
 		bool MinimalValidator(IntVec3 cell)
 		{
-			if (!cell.Standable(vehicleDef, map) || cell.Fogged(map))
+			if (!vehicleDef.CellRectStandable(map, cell, Ext_Vehicles.DestinationHitboxReq.AllRotations) || cell.Fogged(map))
 				return false;
 
 			if (spawnParams.extraCellValidator != null && !spawnParams.extraCellValidator(cell, map, vehicleDef))
@@ -250,7 +250,7 @@ public static class EnterMapUtilityVehicles
 
 		bool OptimalSpot(IntVec3 cell)
 		{
-			if (!cell.Standable(vehicleDef, map) || cell.Fogged(map))
+			if (!vehicleDef.CellRectStandable(map, cell, Ext_Vehicles.DestinationHitboxReq.AllRotations) || cell.Fogged(map))
 				return false;
 
 			if (spawnParams.extraCellValidator != null && !spawnParams.extraCellValidator(cell, map, vehicleDef))
