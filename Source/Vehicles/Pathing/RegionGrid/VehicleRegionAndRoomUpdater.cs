@@ -84,7 +84,7 @@ public class VehicleRegionAndRoomUpdater : VehicleGridManager
     {
       if (State is not GridState.Disabled)
       {
-        Trace.Fail("Initializing region and room updater outside of idle state.");
+        Trace.Fail("Initializing region and room updater which has already been enabled.");
         return;
       }
       if (!pathGrid.Enabled && !pathing.GridOwners.TryForfeitOwnership(createdFor))

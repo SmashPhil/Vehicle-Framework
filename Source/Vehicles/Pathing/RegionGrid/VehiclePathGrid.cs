@@ -5,6 +5,7 @@ using SmashTools;
 using SmashTools.Performance;
 using Unity.Collections;
 using UnityEngine;
+using UnityEngine.Assertions;
 using Verse;
 
 namespace Vehicles;
@@ -120,12 +121,15 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
     return costGrid[map.cellIndices.CellToIndex(loc)];
   }
 
+  void IGridDebouncerSource.WritingToGrid()
+  {
+    OnWritingToGrid?.Invoke();
+  }
+
   void IGridDebouncerSource.Execute(int index)
   {
-    if (enabled)
-    {
-      ApplyPathCostAt(map.cellIndices[index]);
-    }
+    Assert.IsTrue(enabled);
+    ApplyPathCostAt(map.cellIndices[index]);
   }
 
   /// <summary>
@@ -159,12 +163,12 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
       return;
     }
 
+    OnWritingToGrid?.Invoke();
     ApplyPathCostAt(cell);
   }
 
   private void ApplyPathCostAt(IntVec3 cell)
   {
-    OnWritingToGrid?.Invoke();
     bool walkable = WalkableFast(cell);
     costGrid[map.cellIndices.CellToIndex(cell)] = CalculatedCostAt(cell);
     bool walkabilityChanged = WalkableFast(cell) != walkable;
@@ -180,6 +184,7 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
   /// </summary>
   public void RecalculateAllPerceivedPathCosts()
   {
+    OnWritingToGrid?.Invoke();
     foreach (IntVec3 cell in map.AllCells)
     {
       ApplyPathCostAt(cell);

@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using Brutal.SlangApi;
 using CoreLib.Performance;
 using JetBrains.Annotations;
 using LudeonTK;
@@ -9,7 +8,6 @@ using RimWorld;
 using SmashTools;
 using UnityEngine.Assertions;
 using Verse;
-using Verse.AI;
 
 namespace Vehicles;
 
@@ -99,10 +97,7 @@ public sealed class DeferredGridGeneration
 
   public void RequestGridsFor(VehicleDef vehicleDef, Urgency urgency)
   {
-    if (urgency == Urgency.None)
-      return;
-
-    if (pathing.ThreadAvailable && urgency == Urgency.Deferred)
+    if (pathing.ThreadAvailable && urgency is Urgency.Deferred)
     {
       AsyncLongOperationAction longOperation = AsyncPool<AsyncLongOperationAction>.Get();
       bool anyRequest = TryAddPathGridRequest(vehicleDef, longOperation);
@@ -118,6 +113,12 @@ public sealed class DeferredGridGeneration
       }
       return;
     }
+    // Urgent request needs to ensure there are no pending tear-downs enqueued to the dedicated
+    // thread, otherwise this will race.
+    bool drainWorkQueue = pathing.ThreadAvailable && urgency is Urgency.Urgent &&
+                          pathing[vehicleDef].VehicleRegionAndRoomUpdater.State is VehicleRegionAndRoomUpdater.GridState
+                            .Idle;
+    using ThreadDisabler disabler = drainWorkQueue ? new ThreadDisabler(pathing.map) : null;
     GeneratePathGridFor(vehicleDef);
     GenerateRegionGridFor(vehicleDef);
   }
@@ -194,11 +195,7 @@ public sealed class DeferredGridGeneration
 
     foreach (VehicleDef vehicleDef in pathing.GridOwners.AllOwners)
     {
-      PathData pathData = pathing[vehicleDef];
-      if (!pathData.VehiclePathGrid.Enabled && !pathing.GridOwners.TryForfeitOwnership(vehicleDef))
-      {
-        ReleaseRegionGrid(pathData);
-      }
+      TryReleaseRegionGrid(vehicleDef);
     }
 
     pathGridCounter.OnPassComplete();
@@ -217,8 +214,8 @@ public sealed class DeferredGridGeneration
   private bool TryAddRegionGridRequest(VehicleDef vehicleDef,
     AsyncLongOperationAction longOperation)
   {
-    // Region grid has already been initialized
-    if (!pathing[vehicleDef].CanGenerate)
+    // Grid generation actions will enqueue after any pending teardowns in the case where region grids are idle.
+    if (!pathing[vehicleDef].Suspended)
       return false;
 
     longOperation.OnInvoke += () => GenerateRegionGridFor(vehicleDef);
@@ -254,10 +251,7 @@ public sealed class DeferredGridGeneration
       return;
 
     pathData.VehiclePathGrid.Release();
-    if (pathing.GridOwners.IsOwner(ownerDef) && !pathing.GridOwners.TryForfeitOwnership(ownerDef))
-    {
-      ReleaseRegionGrid(pathData);
-    }
+    TryReleaseRegionGrid(ownerDef);
 
 #if DEBUG
     Ext_Messages.Message($"Released PathGrid for {ownerDef}", MessageTypeDefOf.SilentInput,
@@ -265,17 +259,25 @@ public sealed class DeferredGridGeneration
 #endif
   }
 
-  private void ReleaseRegionGrid(PathData pathData)
+  private void TryReleaseRegionGrid(VehicleDef vehicleDef)
   {
-    if (pathData.Suspended)
-      return;
-
     Assert.IsTrue(UnityThread.IsInMainThread);
+    PathData pathData = pathing[vehicleDef];
     var regionUpdater = pathData.VehicleRegionAndRoomUpdater;
-    // If there are no vehicles left to claim ownership, we should release the region grid rather
-    // than leave it in an invalid state. Disable first so no new work comes in, then release all
-    // resources and clear caches once this enqueued work reaches the front of the queue.
-    regionUpdater.SetIdle();
+
+    using (pathData.VehicleRegionDirtyer.GraphLock.EnterScope())
+    {
+      if (pathData.VehiclePathGrid.Enabled || !pathData.IsOwner ||
+          pathing.GridOwners.TryForfeitOwnership(vehicleDef) || pathData.Suspended)
+      {
+        return;
+      }
+      // If there are no vehicles left to claim ownership, we should release the region grid rather
+      // than leave it in an invalid state. Disable first so no new work comes in, then release all
+      // resources and clear caches once this enqueued work reaches the front of the queue.
+      regionUpdater.SetIdle();
+    }
+
     if (pathing.dedicatedThread is not { State: DedicatedThread.ThreadState.Running })
     {
       pathing.dedicatedThread?.WaitIfSuspending();
@@ -300,15 +302,8 @@ public sealed class DeferredGridGeneration
 
   public static Urgency UrgencyFor(VehiclePawn vehicle)
   {
-    // If null faction, vehicle should be immovable
-    if (vehicle.Faction == null)
-      return Urgency.None;
-
     // Non-player factions need grid urgently for incidents
-    if (!vehicle.Faction.IsPlayer)
-      return Urgency.Urgent;
-
-    return Urgency.Deferred;
+    return vehicle.Faction is not { IsPlayer: true } ? Urgency.Urgent : Urgency.Deferred;
   }
 
   public static Urgency UrgencyFor(Map map, VehiclePawn vehicle)
@@ -386,11 +381,11 @@ public sealed class DeferredGridGeneration
     }
   }
 
-  // Descending order of priority (Urgent > Deferred > None)
+  // Descending order of priority (Urgent > Deferred)
   public enum Urgency
   {
-    None,
     Deferred, // Queue request to thread
+    None, // TODO 1.8 - Remove, bumped above Deferred since None now gives Urgent behavior by default.
     Urgent, // Generate immediately
   }
 }

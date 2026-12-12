@@ -15,6 +15,11 @@ public interface IGridDebouncerSource
   GridDebouncer ActiveDebouncer { set; }
 
   /// <summary>
+  /// Debouncer is about to apply all accumulated changes to the grid in parallel.
+  /// </summary>
+  void WritingToGrid();
+
+  /// <summary>
   /// Executes the update for the grid index.
   /// </summary>
   /// <param name="index">The grid index to update.</param>

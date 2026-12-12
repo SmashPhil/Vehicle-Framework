@@ -37,9 +37,15 @@ internal sealed class Test_VehiclePawn_PathFollower
   private void SpawnVehicle()
   {
     threadDisabler = new ThreadDisabler();
+    SpawnVehicleWithSize(IntVec2.One);
+  }
+
+  private void SpawnVehicleWithSize(IntVec2 size)
+  {
     group = VehicleGroup.CreateBasicVehicleGroup(new VehicleGroup.MockSettings
     {
-      permissions = VehiclePermissions.Mobile | VehiclePermissions.Autonomous
+      permissions = VehiclePermissions.Mobile | VehiclePermissions.Autonomous,
+      size = size
     });
     group.Spawn();
     Vehicle.ignition.Drafted = true;
@@ -465,6 +471,32 @@ internal sealed class Test_VehiclePawn_PathFollower
     TickUntil(() => Vehicle.Position == blocked || !Follower.Moving);
 
     Expect.AreNotEqual(blocked, Vehicle.Position);
+  }
+
+  [Test, TestCategory(TestCategoryNames.TickBehavior)]
+  [TestDescription("The follower avoids a new wall off-center inside its prepared next footprint.")]
+  private void DoesNotOverlapWallBuiltInNextFootprint()
+  {
+    pathFinderOverride.Dispose();
+    group.Dispose();
+    SpawnVehicleWithSize(new IntVec2(3, 3));
+
+    StartFollowingPath();
+    IntVec3 start = Vehicle.Position;
+    IntVec3 next = Follower.nextCell;
+    Assert.AreEqual(start + IntVec3.North, next);
+    CellRect nextFootprint = Vehicle.VehicleRect(next, Vehicle.Rotation);
+    IntVec3 blocked = new(nextFootprint.maxX, 0, nextFootprint.maxZ);
+    Assert.AreNotEqual(next.x, blocked.x);
+    Assert.IsFalse(Vehicle.VehicleRect().Contains(blocked));
+
+    using ScopeEntity wall = new(SpawnWall(blocked));
+    Assert.IsTrue(Vehicle.DrivableFast(next), "The center cell must remain clear.");
+    Assert.IsFalse(Vehicle.DrivableFast(blocked));
+
+    TickUntil(() => Vehicle.Position != start || !Follower.Moving);
+
+    Expect.IsFalse(Vehicle.VehicleRect().Contains(blocked));
   }
 
   [Test]

@@ -1,11 +1,15 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using CoreLib.Collections;
+using CoreLib.Collections.Concurrent;
 using CoreLib.PathFinding;
 using CoreLib.Performance;
 using RimWorld;
 using RimWorld.Planet;
 using SmashTools;
+using SmashTools.Performance;
+using Unity.Collections;
 using UnityEngine.Assertions;
 using Verse;
 using static Vehicles.Config.FeatureFlags;
@@ -27,11 +31,21 @@ public sealed class VehiclePathingSystem : MapComponent, IDisposable, IPathingMa
 
   private int defGridCalculatedDayOfYear;
 
+  private readonly CellIndices cellIndices;
+  private readonly List<IntVec3> dirtyCells = [];
+  private readonly DoubleBuffer<NativeBitArraySlim> dirtyGrid;
+
+  private bool disposed;
+
   public VehiclePathingSystem(Map map) : base(map)
   {
     deferredGridGeneration = new DeferredGridGeneration(this);
     GridOwners = new MapGridOwners(this, DefDatabase<VehicleDef>.AllDefsListForReading);
     GridOwners.OnOwnershipTransfer += SwapRegionManagerOwners;
+    cellIndices = map.cellIndices;
+    dirtyGrid = new DoubleBuffer<NativeBitArraySlim>(
+      a: new NativeBitArraySlim(map.cellIndices.NumGridCells, Allocator.Persistent),
+      b: new NativeBitArraySlim(map.cellIndices.NumGridCells, Allocator.Persistent));
     ConstructComponents();
   }
 
@@ -328,6 +342,16 @@ public sealed class VehiclePathingSystem : MapComponent, IDisposable, IPathingMa
     deferredGridGeneration.RequestGridsFor(vehicleDef, urgency);
   }
 
+  public void SetDirty(IntVec3 cell)
+  {
+    Assert.IsTrue(LongEventUtils.InMainOrEventThread);
+    int index = cellIndices.CellToIndex(cell);
+    if (dirtyGrid.Write.Flip(index))
+    {
+      dirtyCells.Add(cell);
+    }
+  }
+
   internal void BeginCapturingPathGridDirtying()
   {
     Trace.IsNull(PathGridDebouncer, "Debouncer not null at begin capture, this will leak.");
@@ -475,8 +499,13 @@ public sealed class VehiclePathingSystem : MapComponent, IDisposable, IPathingMa
 
   public void Dispose()
   {
+    if (disposed)
+      return;
+
+    disposed = true;
     PathFinderManager?.Dispose();
     PathData?.Dispose();
+    dirtyGrid.Dispose();
   }
 
   [Flags]

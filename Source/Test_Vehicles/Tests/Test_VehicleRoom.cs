@@ -31,7 +31,7 @@ internal sealed class Test_VehicleRoom : RegionTestFixture
   [TestDescription("A room created for a pathing manager exposes that manager.")]
   private void MakeNewRemembersPathingManager()
   {
-    Expect.ReferencesAreEqual<IPathingManager>(Context, MakeRoom().PathingManager);
+    Expect.ReferencesAreEqual(Context, MakeRoom().PathingManager);
   }
 
   [Test]
@@ -227,5 +227,8 @@ internal sealed class Test_VehicleRoom : RegionTestFixture
     Expect.AreEqual(Gen.HashCombineInt(room.Id, Context.Def.GetHashCode()), room.GetHashCode());
   }
 
-  private VehicleRoom MakeRoom() => VehicleRoom.MakeNew(Context, Context.Def, RegionGridType.Normal);
+  private VehicleRoom MakeRoom()
+  {
+    return VehicleRoom.MakeNew(Context, Context.Def, RegionGridType.Normal);
+  }
 }

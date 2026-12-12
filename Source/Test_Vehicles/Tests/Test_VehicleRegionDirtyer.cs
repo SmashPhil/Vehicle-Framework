@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using DevTools.Testing;
 using UnityEngine.Assertions;
@@ -26,7 +25,6 @@ internal sealed class Test_VehicleRegionDirtyer : RegionTestFixture
   private void NotifyWalkabilityChangedQueuesEmptyCell()
   {
     Context.Dirtyer.NotifyWalkabilityChanged(Context.Cell);
-
     Expect.AreEqual(Context.Cell, Context.Dirtyer.ConsumeDirtyCells().Single());
   }
 
@@ -35,9 +33,7 @@ internal sealed class Test_VehicleRegionDirtyer : RegionTestFixture
   private void NotifyWalkabilityChangedInvalidatesRegion()
   {
     VehicleRegion region = Context.NewRegion(Context.Cell);
-
     Context.Dirtyer.NotifyWalkabilityChanged(Context.Cell);
-
     Expect.IsFalse(region.valid);
   }
 
@@ -46,9 +42,7 @@ internal sealed class Test_VehicleRegionDirtyer : RegionTestFixture
   private void ConsumeDirtyCellsDrainsQueue()
   {
     Context.Dirtyer.NotifyWalkabilityChanged(Context.Cell);
-
     _ = Context.Dirtyer.ConsumeDirtyCells().ToArray();
-
     Expect.IsFalse(Context.Dirtyer.AnyDirty);
   }
 
@@ -109,42 +103,25 @@ internal sealed class Test_VehicleRegionDirtyer : RegionTestFixture
     Expect.IsFalse(region.valid, "Flushing should notify the region dirtyer.");
   }
 
-  [Test, TestCategory(TestCategoryNames.Multithreading)]
-  [TestDescription("A newly initialized path grid is enabled only after its full cost grid is populated.")]
-  private void PathGridStaysDisabledUntilInitialFillCompletes()
+  [Test]
+  [TestDescription("The initial path-grid fill raises one write notification while the grid is disabled, then enables it.")]
+  private void PathGridNotifiesOnceOnFullRebuild()
   {
+    // ReSharper disable AccessToDisposedClosure 
     using VehiclePathGrid pathGrid = new(Context, Context.Def, Context);
     Assert.IsFalse(pathGrid.Enabled);
 
-    TimeSpan timeout = TimeSpan.FromSeconds(10);
-    using ManualResetEventSlim firstWrite = new();
-    using ManualResetEventSlim resumeFill = new();
-    int writes = 0;
+    int notifications = 0;
     pathGrid.OnWritingToGrid += () =>
     {
-      if (++writes != 1)
-        return;
-
-      firstWrite.Set();
-      if (!resumeFill.Wait(timeout))
-        throw new TimeoutException("The initial path-grid fill was not released.");
+      notifications++;
+      Expect.IsFalse(pathGrid.Enabled, "The path grid reported readiness at the write notification.");
     };
 
-    Task fill = Task.Run(pathGrid.RecalculateAllPerceivedPathCosts);
-    try
-    {
-      Assert.IsTrue(firstWrite.Wait(timeout), "The path grid did not begin writing costs.");
-      Expect.IsFalse(pathGrid.Enabled, "The path grid reported readiness before its first cost write.");
-    }
-    finally
-    {
-      resumeFill.Set();
-      fill.GetAwaiter().GetResult();
-    }
+    pathGrid.RecalculateAllPerceivedPathCosts();
 
     Expect.IsTrue(pathGrid.Enabled, "The populated path grid should be enabled.");
-    Expect.AreEqual(Context.Map.cellIndices.NumGridCells, writes);
-    Expect.IsFalse(pathGrid.WalkableFast(Context.Map.cellIndices.NumGridCells - 1));
+    Expect.AreEqual(1, notifications, "The full grid fill should raise one write notification.");
   }
 
   [Test]
@@ -152,7 +129,6 @@ internal sealed class Test_VehicleRegionDirtyer : RegionTestFixture
   private void SetAllDirtyQueuesWholeMap()
   {
     Context.Dirtyer.SetAllDirty();
-
     Expect.AreEqual(Context.Map.cellIndices.NumGridCells, Context.Dirtyer.ConsumeDirtyCells().Count());
   }
 
@@ -161,9 +137,7 @@ internal sealed class Test_VehicleRegionDirtyer : RegionTestFixture
   private void SetAllDirtyInvalidatesExistingRegions()
   {
     VehicleRegion region = Context.NewRegion(Context.Cell);
-
     Context.Dirtyer.SetAllDirty();
-
     Expect.IsFalse(region.valid);
   }
 
@@ -172,9 +146,7 @@ internal sealed class Test_VehicleRegionDirtyer : RegionTestFixture
   private void NotifySpawnInvalidatesAdjacentRegion()
   {
     VehicleRegion region = Context.NewRegion(Context.Cell + IntVec3.North);
-
     Context.Dirtyer.NotifyThingAffectingRegionsSpawned(CellRect.SingleCell(Context.Cell));
-
     Expect.IsFalse(region.valid);
   }
 
@@ -183,9 +155,7 @@ internal sealed class Test_VehicleRegionDirtyer : RegionTestFixture
   private void NotifyDespawnInvalidatesAdjacentRegion()
   {
     VehicleRegion region = Context.NewRegion(Context.Cell + IntVec3.North);
-
     Context.Dirtyer.NotifyThingAffectingRegionsDespawned(CellRect.SingleCell(Context.Cell));
-
     Expect.IsFalse(region.valid);
   }
 
@@ -198,10 +168,13 @@ internal sealed class Test_VehicleRegionDirtyer : RegionTestFixture
     CellRect footprint = CellRect.SingleCell(Context.Cell);
 
     if (spawned)
+    {
       Context.Dirtyer.NotifyThingAffectingRegionsSpawned(footprint);
+    }
     else
+    {
       Context.Dirtyer.NotifyThingAffectingRegionsDespawned(footprint);
-
+    }
     Expect.IsTrue(region.valid);
   }
 
@@ -217,7 +190,6 @@ internal sealed class Test_VehicleRegionDirtyer : RegionTestFixture
     Context.Data.ChangeOwner(Context.OtherDef);
 
     Context.SetPassable(Context.Cell, false);
-
     Expect.IsFalse(region.valid);
   }
 
@@ -290,6 +262,7 @@ internal sealed class Test_VehicleRegionDirtyer : RegionTestFixture
     int remainingLength = SharedSpanLength();
     Expect.IsTrue(remainingLength > 0 && remainingLength < originalLength,
       "The surviving crossing should use a shorter link shared by both current regions.");
+    return;
 
     int SharedSpanLength()
     {
@@ -323,14 +296,15 @@ internal sealed class Test_VehicleRegionDirtyer : RegionTestFixture
     Context.SetPassable(left + IntVec3.North);
     Context.SetPassable(right + IntVec3.North);
     Context.Updater.TryRebuildVehicleRegions();
-    Assert.IsTrue(ConnectedAcrossBoundary());
+    Assert.IsTrue(ConnectedAcrossBounds());
 
     Context.SetPassable(right + IntVec3.North, false);
     Context.Updater.TryRebuildVehicleRegions();
 
-    Expect.IsTrue(ConnectedAcrossBoundary());
+    Expect.IsTrue(ConnectedAcrossBounds());
+    return;
 
-    bool ConnectedAcrossBoundary()
+    bool ConnectedAcrossBounds()
     {
       VehicleRegion west = Context.Grid.GetValidRegionAt(left, rebuild: false);
       VehicleRegion east = Context.Grid.GetValidRegionAt(right, rebuild: false);

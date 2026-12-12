@@ -377,12 +377,12 @@ public sealed class VehicleReachability : VehicleGridManager
 
     VehicleRegion region =
       VehicleRegionAndRoomQuery.RegionAt(cell, pathing, createdFor, RegionType.Set_Passable);
-    if (region is null)
+    if (region?.Room is not { } room)
     {
       return false;
     }
 
-    if (region.Room.TouchesMapEdge)
+    if (room.TouchesMapEdge)
     {
       return true;
     }
@@ -392,7 +392,7 @@ public sealed class VehicleReachability : VehicleGridManager
 
     bool regionProcessor(VehicleRegion r)
     {
-      if (r.Room.TouchesMapEdge)
+      if (r.Room?.TouchesMapEdge is true)
       {
         foundReg = true;
         return true;
