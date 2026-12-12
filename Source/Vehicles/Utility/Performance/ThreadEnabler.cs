@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using JetBrains.Annotations;
 using SmashTools;
 using SmashTools.Performance;
 using UnityEngine.Assertions;
@@ -8,12 +9,10 @@ using Verse;
 namespace Vehicles;
 
 /// <summary>
-/// Dispose pattern for suspending dedicated thread activity on VehicleMapping components.
-/// This does not stop or abort the threads, it only flags the thread as being unavailable
-/// so that further actions are executed synchronously rather than getting enqueued to
-/// the dedicated thread.
+/// Dispose pattern for unsuspending dedicated thread activity on VehicleMapping components.
 /// </summary>
-public class ThreadEnabler : IDisposable
+[PublicAPI]
+public sealed class ThreadEnabler : IDisposable
 {
   // True = thread was active before disabling
   private readonly Dictionary<Map, bool> threadStates = [];
@@ -25,12 +24,23 @@ public class ThreadEnabler : IDisposable
 
     foreach (Map map in Find.Maps)
     {
-      VehiclePathingSystem mapping = map.GetCachedMapComponent<VehiclePathingSystem>();
-      if (mapping.ThreadAlive)
-      {
-        threadStates[map] = !mapping.dedicatedThread.IsSuspended;
-        mapping.dedicatedThread.Unsuspend();
-      }
+      UnsuspendFor(map);
+    }
+  }
+
+  public ThreadEnabler(Map map)
+  {
+    Assert.IsTrue(LongEventUtils.InMainOrEventThread);
+    UnsuspendFor(map);
+  }
+
+  private void UnsuspendFor(Map map)
+  {
+    VehiclePathingSystem mapping = map.GetCachedMapComponent<VehiclePathingSystem>();
+    if (mapping.ThreadAlive)
+    {
+      threadStates[map] = !mapping.dedicatedThread.IsSuspended;
+      mapping.dedicatedThread.Unsuspend();
     }
   }
 
@@ -39,10 +49,10 @@ public class ThreadEnabler : IDisposable
     // Need to dispose from main thread, Find.Maps is not thread safe
     Assert.IsTrue(LongEventUtils.InMainOrEventThread);
 
-    foreach (Map map in Find.Maps)
+    foreach ((Map map, bool wasActive) in threadStates)
     {
       VehiclePathingSystem mapping = map.GetCachedMapComponent<VehiclePathingSystem>();
-      if (mapping.ThreadAlive && threadStates.TryGetValue(map, out bool wasActive) && wasActive)
+      if (mapping.ThreadAlive && !wasActive)
       {
         mapping.dedicatedThread.Suspend();
       }

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using JetBrains.Annotations;
 using SmashTools;
 using SmashTools.Performance;
 using UnityEngine.Assertions;
@@ -13,6 +14,7 @@ namespace Vehicles;
 /// so that further actions are executed synchronously rather than getting enqueued to
 /// the dedicated thread.
 /// </summary>
+[PublicAPI]
 public sealed class ThreadDisabler : IDisposable
 {
   // True = thread was active before disabling
@@ -48,10 +50,10 @@ public sealed class ThreadDisabler : IDisposable
     // Need to dispose from main thread, Find.Maps is not thread safe
     Assert.IsTrue(LongEventUtils.InMainOrEventThread);
 
-    foreach (Map map in Find.Maps)
+    foreach ((Map map, bool wasActive) in threadStates)
     {
       VehiclePathingSystem pathing = map.GetCachedMapComponent<VehiclePathingSystem>();
-      if (pathing.ThreadAlive && threadStates.TryGetValue(map, out bool wasActive) && wasActive)
+      if (pathing.ThreadAlive && wasActive)
       {
         pathing.dedicatedThread.Unsuspend();
       }

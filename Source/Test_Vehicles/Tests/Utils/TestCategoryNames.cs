@@ -26,6 +26,7 @@ internal static class TestCategoryNames
   public const string TickBehavior = "TickBehavior";
   public const string Events = "Events";
   public const string Memory = "Memory";
+  public const string Multithreading = "Multithreading";
 
   // Def
   public const string Def = "Def";
