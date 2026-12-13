@@ -6,8 +6,10 @@ using RimWorld;
 using SmashTools;
 using UnityEngine;
 using UpdateLogTool;
+using Vehicles.Config;
 using Verse;
 using Verse.Sound;
+using static Vehicles.Config.FeatureFlags;
 
 namespace Vehicles;
 
@@ -100,9 +102,10 @@ public class SectionDebug : SettingsSection
         defaultValue: true);
     }
 
-#if RAIDERS
-    Scribe_Values.Look(ref debugAllowRaiders, nameof(debugAllowRaiders));
-#endif
+    if (IsFeatureEnabled(FeatureFlags.Raiders))
+    {
+      Scribe_Values.Look(ref debugAllowRaiders, nameof(debugAllowRaiders));
+    }
   }
 
   public override void OnGUI(Rect rect)
@@ -152,13 +155,14 @@ public class SectionDebug : SettingsSection
         listingStandard.Header("Debugging Only", ListingExtension.BannerColor,
           fontSize: GameFont.Small, anchor: TextAnchor.MiddleCenter);
 #endif
-#if RAIDERS
-        listingStandard.CheckboxLabeledWithMessage("Raiders / Traders (Experimental)",
-          _ =>
-            new Message("VF_WillRequireRestart".Translate(), MessageTypeDefOf.CautionInput),
-          ref debugAllowRaiders,
-          "Enables vehicle generation for NPCs.\n NOTE: This is an experimental feature. Use at your own risk.");
-#endif
+        if (IsFeatureEnabled(FeatureFlags.Raiders))
+        {
+          listingStandard.CheckboxLabeledWithMessage("Raiders / Traders (Experimental)",
+            _ =>
+              new Message("VF_WillRequireRestart".Translate(), MessageTypeDefOf.CautionInput),
+            ref debugAllowRaiders,
+            "Enables vehicle generation for NPCs.\n NOTE: This is an experimental feature. Use at your own risk.");
+        }
 
 #if DEBUG
         listingStandard.CheckboxLabeled("VF_DevMode_DebugSpawnVehiclesGodMode".Translate(),
