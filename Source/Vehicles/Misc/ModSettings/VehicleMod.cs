@@ -46,6 +46,8 @@ public class VehicleMod : Mod
 
   public VehicleMod(ModContentPack content) : base(content)
   {
+    features = FeatureFlags.InitDefault();
+
     mod = this;
     settings = GetSettings<VehiclesModSettings>();
     InitializeSections();
@@ -57,8 +59,6 @@ public class VehicleMod : Mod
 
     VehicleMod.content = mod.Content;
     metaData = content.ModMetaData;
-
-    features = FeatureFlags.InitDefault();
 
     GameEvent.OnNewGame += GizmoHelper.ResetDesignatorStatuses;
     GameEvent.OnLoadGame += GizmoHelper.ResetDesignatorStatuses;
