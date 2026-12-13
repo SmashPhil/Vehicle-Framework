@@ -5,8 +5,11 @@ using Verse;
 
 namespace Vehicles;
 
+// TODO 1.8 - update access modifiers
 public class Paratrooper : IAirDroppable
 {
+  private const int DefaultTimeToEnter = 5000; // ms
+
   public Pawn pawn;
 
   Thing IAirDroppable.Thing => pawn;
@@ -20,6 +23,8 @@ public class Paratrooper : IAirDroppable
     this.pawn = pawn;
   }
 
+  public int TimeToEnter { get; set; } = DefaultTimeToEnter;
+
   void IExposable.ExposeData()
   {
     Scribe_Deep.Look(ref pawn, nameof(pawn));
@@ -29,7 +34,7 @@ public class Paratrooper : IAirDroppable
   {
     int radius = DropRadii;
     if (!DropCellFinder.TryFindDropSpotNear(center, map, out IntVec3 position, allowFogged: false,
-          canRoofPunch: CanRoofPunch(map), allowIndoors: true, maxRadius: radius, mustBeReachableFromCenter: true))
+          canRoofPunch: false, allowIndoors: true, maxRadius: radius, mustBeReachableFromCenter: true))
     {
       return false;
     }
@@ -56,8 +61,6 @@ public class Paratrooper : IAirDroppable
 
   void IAirDroppable.OnFailureToDrop(Map map, IntVec3 pos)
   {
-    const int TimeToEnter = 5000; // ms
-
     new Debouncer(delegate
       {
         if (map.Disposed)

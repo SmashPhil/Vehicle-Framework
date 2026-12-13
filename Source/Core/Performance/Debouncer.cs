@@ -24,8 +24,7 @@ public sealed class Debouncer
   /// <exception cref="ArgumentNullException"/>
   public Debouncer(Action action, int milliseconds)
   {
-    if (action == null)
-      throw new ArgumentNullException(nameof(action));
+    ArgumentNullException.ThrowIfNull(action);
 
     timeDelay = milliseconds / 1000f;
 
