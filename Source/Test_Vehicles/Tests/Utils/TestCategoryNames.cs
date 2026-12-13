@@ -9,6 +9,7 @@ internal static class TestCategoryNames
 
   public const string MapGeneration = "MapGeneration";
   public const string WorldGeneration = "WorldGeneration";
+  public const string RegionGeneration = "RegionGeneration";
 
   // Vehicle
   public const string VehiclePawn = "VehiclePawn";

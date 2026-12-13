@@ -169,8 +169,7 @@ public sealed class VehicleRoom
     }
     if (Regions.Count == 0)
     {
-      VehiclePathingSystem mapping = MapComponentCache<VehiclePathingSystem>.GetComponent(Map);
-      mapping?[vehicleDef].VehicleRegionGridManager[gridType].allRooms.Remove(this);
+      PathingManager.GetRegionGridManager(vehicleDef)[gridType].allRooms.Remove(this);
     }
   }
 

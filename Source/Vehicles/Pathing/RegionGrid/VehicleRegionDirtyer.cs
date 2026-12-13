@@ -1,7 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Threading;
+using CoreLib;
+using CoreLib.Collections.Concurrent;
 using CoreLib.Performance;
-using SmashTools;
+using UnityEngine.Assertions;
 using Verse;
 
 namespace Vehicles;
@@ -14,34 +17,68 @@ public class VehicleRegionDirtyer : VehicleGridManager
   private readonly VehicleRegionMaker regionMaker;
   private VehicleRegionGridManager regionGridManager;
 
-  private readonly ConcurrentSet<IntVec3> dirtyCells = [];
+  private readonly DoubleBuffer<HashSet<IntVec3>> dirtyCells;
+  private readonly object dirtyCellsLock = new();
 
   public VehicleRegionDirtyer(IPathingManager pathing, VehicleDef createdFor, VehicleRegionMaker regionMaker) :
     base(pathing, createdFor)
   {
     this.regionMaker = regionMaker;
+    dirtyCells = new DoubleBuffer<HashSet<IntVec3>>([], []);
   }
+
+  internal Lock GraphLock { get; } = new();
 
   /// <summary>
   /// Any dirty cells registered
   /// </summary>
-  public bool AnyDirty => dirtyCells.Count > 0;
+  public bool AnyDirty
+  {
+    get
+    {
+      lock (dirtyCellsLock)
+      {
+        return dirtyCells.Write.Count > 0;
+      }
+    }
+  }
 
   internal IEnumerable<IntVec3> ConsumeDirtyCells()
   {
-    // It's fine if this isn't a snapshot as this enumeration only occurs for cells being used for region generation.
-    // New dirty cells will be picked up in another pass.
-    foreach ((IntVec3 cell, _) in dirtyCells)
+    HashSet<IntVec3> batch;
+    lock (dirtyCellsLock)
+    {
+      dirtyCells.Swap();
+      batch = dirtyCells.Read;
+    }
+    using ClearOnDispose<IntVec3> clear = new(batch);
+    foreach (IntVec3 cell in batch)
     {
       yield return cell;
     }
-    dirtyCells.Clear();
   }
 
   public override void PostInit()
   {
+    CacheOwnerGrids();
+  }
+
+  protected internal override void ChangeOwner(VehicleDef vehicleDef)
+  {
+    RemoveOwnerGrids();
+    base.ChangeOwner(vehicleDef);
+    CacheOwnerGrids();
+  }
+
+  private void CacheOwnerGrids()
+  {
     pathing.GetPathGrid(createdFor).OnWalkabilityChanged += NotifyWalkabilityChanged;
     regionGridManager = pathing.GetRegionGridManager(createdFor);
+  }
+
+  private void RemoveOwnerGrids()
+  {
+    pathing.GetPathGrid(createdFor).OnWalkabilityChanged -= NotifyWalkabilityChanged;
   }
 
   /// <summary>
@@ -49,10 +86,13 @@ public class VehicleRegionDirtyer : VehicleGridManager
   /// </summary>
   internal void SetAllDirty()
   {
-    dirtyCells.Clear();
-    foreach (IntVec3 cell in map)
+    lock (dirtyCellsLock)
     {
-      dirtyCells.Add(cell);
+      dirtyCells.Write.Clear();
+      foreach (IntVec3 cell in map)
+      {
+        dirtyCells.Write.Add(cell);
+      }
     }
 
     foreach (RegionGridType gridType in VehicleRegionGridManager.AllGridTypes)
@@ -69,30 +109,44 @@ public class VehicleRegionDirtyer : VehicleGridManager
   /// </summary>
   public void NotifyWalkabilityChanged(IntVec3 cell)
   {
-    int padding = createdFor.SizePadding;
-    if (padding == 0 && createdFor.Size.x == 2)
-    {
-      // For 2 width vehicles we need to dirty surrounding tiles for region edges in order to regenerate links properly.
-      // South edges will have padding applied, so we must pad by 2 in order to reach across in those cases, otherwise
-      // those regions won't be dirtied, and the southern link won't connect.
-      padding = 2;
-    }
+    using var scope = GraphLock.EnterScope();
+
+    int padding = Math.Max(createdFor.SizePadding, createdFor.MaxLength);
     CellRect paddingRect = CellRect.CenteredOn(cell, padding);
     foreach (IntVec3 adjCell in paddingRect)
     {
       if (!adjCell.InBounds(map))
         continue;
 
+      CellRect chunk = VehicleRegion.ChunkAt(adjCell);
       foreach (RegionGridType gridType in VehicleRegionGridManager.AllGridTypes)
       {
-        VehicleRegion region = regionGridManager[gridType].GetRegionAt(adjCell);
+        VehicleRegionGrid regionGrid = regionGridManager[gridType];
+        VehicleRegion region = regionGrid.GetRegionAt(adjCell);
         if (region is { valid: true })
         {
           SetRegionDirty(region);
         }
         else
         {
-          dirtyCells.Add(adjCell);
+          lock (dirtyCellsLock)
+          {
+            dirtyCells.Write.Add(adjCell);
+          }
+        }
+
+        // Links check the facing cell across the chunk edge.
+        foreach (IntVec3 offset in GenAdj.CardinalDirectionsAround)
+        {
+          IntVec3 facingCell = adjCell + offset;
+          if (chunk.Contains(facingCell) || !facingCell.InBounds(map))
+            continue;
+
+          VehicleRegion facingRegion = regionGrid.GetRegionAt(facingCell);
+          if (facingRegion is { valid: true })
+          {
+            SetRegionDirty(facingRegion);
+          }
         }
       }
     }
@@ -100,6 +154,8 @@ public class VehicleRegionDirtyer : VehicleGridManager
 
   public void NotifyThingAffectingRegionsSpawned(CellRect occupiedRect)
   {
+    using var scope = GraphLock.EnterScope();
+
     if (pathing.IsPathDataSuspended(createdFor)) 
       return;
 
@@ -107,10 +163,10 @@ public class VehicleRegionDirtyer : VehicleGridManager
     {
       foreach (RegionGridType gridType in VehicleRegionGridManager.AllGridTypes)
       {
-        VehicleRegion validRegion = regionGridManager[gridType].GetValidRegionAt(cell, rebuild: false);
-        if (validRegion != null)
+        VehicleRegion region = regionGridManager[gridType].GetRegionAt(cell);
+        if (region is { valid: true })
         {
-          SetRegionDirty(validRegion);
+          SetRegionDirty(region);
         }
       }
     }
@@ -118,6 +174,8 @@ public class VehicleRegionDirtyer : VehicleGridManager
 
   public void NotifyThingAffectingRegionsDespawned(CellRect occupiedRect)
   {
+    using var scope = GraphLock.EnterScope();
+
     if (pathing.IsPathDataSuspended(createdFor)) 
       return;
 
@@ -126,10 +184,10 @@ public class VehicleRegionDirtyer : VehicleGridManager
     {
       foreach (RegionGridType gridType in VehicleRegionGridManager.AllGridTypes)
       {
-        VehicleRegion validRegion = regionGridManager[gridType].GetValidRegionAt(cell, rebuild: false);
-        if (validRegion != null)
+        VehicleRegion region = regionGridManager[gridType].GetRegionAt(cell);
+        if (region is { valid: true })
         {
-          SetRegionDirty(validRegion);
+          SetRegionDirty(region);
         }
       }
     }
@@ -168,9 +226,12 @@ public class VehicleRegionDirtyer : VehicleGridManager
 
       if (addCellsToDirtyCells)
       {
-        foreach (IntVec3 intVec in region.Cells)
+        lock (dirtyCellsLock)
         {
-          dirtyCells.Add(intVec);
+          foreach (IntVec3 intVec in region.Cells)
+          {
+            dirtyCells.Write.Add(intVec);
+          }
         }
       }
     }

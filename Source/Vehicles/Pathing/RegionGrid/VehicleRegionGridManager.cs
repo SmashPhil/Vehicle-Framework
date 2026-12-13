@@ -84,13 +84,14 @@ public sealed class VehicleRegionGridManager : VehicleGridManager
     }
   }
 
-  public void Release()
+  internal void Release()
   {
     normal.Release();
     if (FeatureFlags.RaidersEnabled)
     {
       breach.Release();
     }
+    regionMaker.Release();
   }
 
   public void RegenerateDirtyRegions(List<VehicleRegion> newRegions)
@@ -127,20 +128,23 @@ public sealed class VehicleRegionGridManager : VehicleGridManager
       case RegionResult.Success:
       {
         newRegions.Add(region);
-      }
         break;
+      }
       case RegionResult.NoRegion:
       {
         // Clean immediately rather than following RimWorld convention of delayed
         // Update-based clean.
         if (region != null)
         {
-          regionGrid.SetRegionAt(cell, null);
+          regionGrid.SetRegionAt(cell, region: null);
         }
-      }
         break;
+      }
       case RegionResult.Failed:
         Log.Error($"Failed to create region at {cell}");
+        regionDirtyer.NotifyWalkabilityChanged(cell);
+        break;
+      case RegionResult.Skipped:
         break;
       default:
         throw new NotImplementedException(result.ToString());

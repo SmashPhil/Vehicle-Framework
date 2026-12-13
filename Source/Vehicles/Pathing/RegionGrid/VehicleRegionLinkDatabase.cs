@@ -32,6 +32,7 @@ internal sealed class VehicleRegionLinkDatabase
     {
       RegionGridType.Normal => normal,
       RegionGridType.Breach => breach,
+      RegionGridType.Invalid => throw new InvalidOperationException("Fetching link for invalid region grid type."),
       _ => throw new NotImplementedException(gridType.ToString())
     };
   }
@@ -40,6 +41,15 @@ internal sealed class VehicleRegionLinkDatabase
   {
     GetActiveLinks(regionLink.gridType).TryRemove(regionLink.UniqueHashCode(), out _);
     linkPool.Return(regionLink);
+  }
+
+  public void Clear()
+  {
+    normal.Clear();
+    if (FeatureFlags.RaidersEnabled)
+    {
+      breach.Clear();
+    }
   }
 
   /// <summary>

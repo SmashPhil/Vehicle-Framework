@@ -8,6 +8,7 @@ using SmashTools;
 
 namespace Vehicles;
 
+[PublicAPI]
 public sealed class PathDataContainer : IDisposable
 {
   private readonly IPathingManager manager;
@@ -98,7 +99,8 @@ public sealed class PathDataContainer : IDisposable
 /// Container for all path related subcomponents specific to a <see cref="VehicleDef"/>.
 /// </summary>
 /// <remarks>Stores data strictly for deviations from vanilla regarding impassable values</remarks>
-public class PathData : IDisposable
+[PublicAPI]
+public sealed class PathData : IDisposable
 {
   private readonly IPathingManager manager;
   private readonly VehicleDef vehicleDef;
@@ -111,8 +113,15 @@ public class PathData : IDisposable
 
   public bool IsOwner => manager.GridOwners.IsOwner(vehicleDef);
 
-  // Region grid is currently disabled.
+  /// <summary>
+  /// Region grid is currently disabled.
+  /// </summary>
   public bool Suspended => !VehicleRegionAndRoomUpdater.Enabled;
+
+  /// <summary>
+  /// Region grid is currently disabled and all pending work has finished.
+  /// </summary>
+  public bool CanGenerate => VehicleRegionAndRoomUpdater.State is VehicleRegionAndRoomUpdater.GridState.Disabled;
 
   internal RegionData RegionData { get; set; }
 
