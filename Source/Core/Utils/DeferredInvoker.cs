@@ -26,10 +26,8 @@ public sealed class DeferredInvoker
   /// <exception cref="ArgumentNullException"/>
   public DeferredInvoker(Action action, Func<bool> condition, in Settings settings)
   {
-    if (action == null)
-      throw new ArgumentNullException(nameof(action));
-    if (condition == null)
-      throw new ArgumentNullException(nameof(condition));
+    ArgumentNullException.ThrowIfNull(action);
+    ArgumentNullException.ThrowIfNull(condition);
 
     this.settings = settings;
 
