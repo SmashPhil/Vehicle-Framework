@@ -175,9 +175,9 @@ public abstract class GridOwnerList<T> where T : IPathConfig
       // Point all piggies of the previous owner over to this new owner
       foreach (VehicleDef piggyDef in GetPiggies(ownerDef))
       {
-        Interlocked.Exchange(ref piggyToOwner[piggyDef.DefIndex], vehicleDef.DefIndex);
+        Interlocked.Exchange(ref piggyToOwner[piggyDef], vehicleDef);
       }
-      Interlocked.Exchange(ref piggyToOwner[ownerDef.DefIndex], vehicleDef.DefIndex);
+      Interlocked.Exchange(ref piggyToOwner[ownerDef], vehicleDef);
 
       int index = Array.IndexOf(AllOwners, ownerDef);
       Interlocked.Exchange(ref AllOwners[index], vehicleDef);
@@ -196,34 +196,20 @@ public abstract class GridOwnerList<T> where T : IPathConfig
   {
     lock (gridOwnerLock)
     {
-      return piggyToOwner[id] == id;
+      var vehicleDef = DefDatabase<VehicleDef>.AllDefsListForReading.FirstOrFallback(def => def.DefIndex == id);
+      return vehicleDef != null && IsOwner(vehicleDef);
     }
   }
 
   public VehicleDef GetOwner(VehicleDef vehicleDef)
   {
-    if (IsOwner(vehicleDef.DefIndex))
-      return vehicleDef;
-
     lock (gridOwnerLock)
     {
-      int id = piggyToOwner[vehicleDef.DefIndex];
-      return GetOwner(id);
+      if (IsOwner(vehicleDef))
+        return vehicleDef;
+      
+      return piggyToOwner[vehicleDef];
     }
-  }
-
-  private VehicleDef GetOwner(int ownerId)
-  {
-    lock (gridOwnerLock)
-    {
-      foreach (VehicleDef vehicleDef in AllOwners)
-      {
-        if (vehicleDef.DefIndex == ownerId)
-          return vehicleDef;
-      }
-    }
-    Log.Error($"Unable to find owner by id {ownerId}");
-    return null;
   }
 
   public IEnumerable<VehicleDef> GetPiggies(VehicleDef vehicleDef)
