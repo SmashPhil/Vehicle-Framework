@@ -20,6 +20,7 @@ public abstract class VehicleGridManager : IDisposable
 
   public VehicleDef CreatedFor => createdFor;
 
+  // TODO 1.8 - Set protected internal
   public virtual void PostInit()
   {
   }

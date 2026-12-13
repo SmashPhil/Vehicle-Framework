@@ -78,6 +78,7 @@ public class VehicleRegionAndRoomUpdater : VehicleGridManager
     pathGrid = pathing.GetPathGrid(createdFor);
   }
 
+  // TODO 1.8 - Set internal
   public void Init()
   {
     lock (rebuildLock)
