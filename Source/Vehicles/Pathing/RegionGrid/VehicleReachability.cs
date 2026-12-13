@@ -36,11 +36,30 @@ public sealed class VehicleReachability : VehicleGridManager
 
   public override void PostInit()
   {
+    chunkSearch = new ChunkSearch(pathing, createdFor, cache);
+    CacheOwnerGrids();
+  }
+
+  protected internal override void ChangeOwner(VehicleDef vehicleDef)
+  {
+    RemoveOwnerGrids();
+    base.ChangeOwner(vehicleDef);
+    CacheOwnerGrids();
+    chunkSearch.SetOwner(createdFor);
+  }
+
+  private void CacheOwnerGrids()
+  {
     pathGrid = pathing.GetPathGrid(createdFor);
     pathGrid.OnWalkabilityChanged += ClearCache;
 
     regionGridManager = pathing.GetRegionGridManager(createdFor);
-    chunkSearch = new ChunkSearch(pathing, createdFor, cache);
+  }
+
+  private void RemoveOwnerGrids()
+  {
+    ClearCache();
+    pathGrid.OnWalkabilityChanged -= ClearCache;
   }
 
   // TODO 1.8 - Can be optimized, this triggers for the full map for RecalcAll
@@ -358,12 +377,12 @@ public sealed class VehicleReachability : VehicleGridManager
 
     VehicleRegion region =
       VehicleRegionAndRoomQuery.RegionAt(cell, pathing, createdFor, RegionType.Set_Passable);
-    if (region is null)
+    if (region?.Room is not { } room)
     {
       return false;
     }
 
-    if (region.Room.TouchesMapEdge)
+    if (room.TouchesMapEdge)
     {
       return true;
     }
@@ -373,7 +392,7 @@ public sealed class VehicleReachability : VehicleGridManager
 
     bool regionProcessor(VehicleRegion r)
     {
-      if (r.Room.TouchesMapEdge)
+      if (r.Room?.TouchesMapEdge is true)
       {
         foundReg = true;
         return true;

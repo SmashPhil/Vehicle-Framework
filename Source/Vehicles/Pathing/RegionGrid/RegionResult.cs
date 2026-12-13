@@ -4,5 +4,6 @@ public enum RegionResult
 {
   Failed,
   NoRegion,
-  Success
+  Success,
+  Skipped
 }

@@ -83,6 +83,7 @@ internal sealed class Test_TerrainGrid : Test_MapTest
   }
 
   [Test]
+  [TestCategory(TestCategoryNames.RegionGeneration)]
   private void DirtyRegions()
   {
     using SetTerrainOnDispose stod = new(Find.CurrentMap, TerrainDefOf.PackedDirt, VehicleRegion.ChunkAt(root));

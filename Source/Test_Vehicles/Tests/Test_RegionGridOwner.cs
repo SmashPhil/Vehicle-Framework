@@ -7,6 +7,7 @@ using TestType = DevTools.Testing.TestType;
 namespace Vehicles.Tests;
 
 [TestFixture(TestType.Playing)]
+[TestCategory(TestCategoryNames.RegionGeneration)]
 internal sealed class Test_RegionGridOwner
 {
   private VehicleGroup groupA;

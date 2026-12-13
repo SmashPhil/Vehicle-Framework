@@ -5,6 +5,7 @@ using SmashTools;
 using SmashTools.Performance;
 using Unity.Collections;
 using UnityEngine;
+using UnityEngine.Assertions;
 using Verse;
 
 namespace Vehicles;
@@ -18,6 +19,7 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
 
   private readonly IPathGridCalculator calculator;
   private NativeArray<int> costGrid;
+  private volatile bool enabled;
 
   /// <summary>
   /// Emits when the path grid is about to recalculate the path cost of a cell and update the path grid array.
@@ -40,7 +42,7 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
     costGrid = new NativeArray<int>(pathing.Map.cellIndices.NumGridCells, Allocator.Persistent);
   }
 
-  public bool Enabled { get; private set; }
+  public bool Enabled => enabled;
 
   GridDebouncer IGridDebouncerSource.ActiveDebouncer { set => GridDebouncer = value; }
 
@@ -58,7 +60,7 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
 
   internal void Release()
   {
-    Enabled = false;
+    enabled = false;
   }
 
   /// <summary>
@@ -119,9 +121,15 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
     return costGrid[map.cellIndices.CellToIndex(loc)];
   }
 
+  void IGridDebouncerSource.WritingToGrid()
+  {
+    OnWritingToGrid?.Invoke();
+  }
+
   void IGridDebouncerSource.Execute(int index)
   {
-    RecalculatePerceivedPathCostAt(map.cellIndices[index]);
+    Assert.IsTrue(enabled);
+    ApplyPathCostAt(map.cellIndices[index]);
   }
 
   /// <summary>
@@ -146,7 +154,7 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
   public void RecalculatePerceivedPathCostAt(IntVec3 cell)
   {
     // PathGrid can get disabled while recalculating from another thread.
-    if (!cell.InBounds(map) || !Enabled)
+    if (!cell.InBounds(map) || !enabled)
       return;
 
     if (GridDebouncer != null)
@@ -156,6 +164,11 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
     }
 
     OnWritingToGrid?.Invoke();
+    ApplyPathCostAt(cell);
+  }
+
+  private void ApplyPathCostAt(IntVec3 cell)
+  {
     bool walkable = WalkableFast(cell);
     costGrid[map.cellIndices.CellToIndex(cell)] = CalculatedCostAt(cell);
     bool walkabilityChanged = WalkableFast(cell) != walkable;
@@ -171,12 +184,12 @@ public sealed class VehiclePathGrid : VehicleGridManager, IGridDebouncerSource
   /// </summary>
   public void RecalculateAllPerceivedPathCosts()
   {
-    Enabled = true;
-
+    OnWritingToGrid?.Invoke();
     foreach (IntVec3 cell in map.AllCells)
     {
-      RecalculatePerceivedPathCostAt(cell);
+      ApplyPathCostAt(cell);
     }
+    enabled = true;
   }
 
   /// <summary>

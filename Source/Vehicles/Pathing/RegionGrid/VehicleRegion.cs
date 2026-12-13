@@ -37,6 +37,8 @@ public sealed class VehicleRegion : IPoolable
   public bool touchesMapEdge;
   public bool valid = true;
 
+  private volatile bool published = true;
+
   public uint reachedIndex;
   public int newRegionGroupIndex = -1;
   public int mark;
@@ -51,6 +53,9 @@ public sealed class VehicleRegion : IPoolable
   }
 
   public int Id { get; private set; }
+
+  // The maker and room pass can use an unpublished region through the raw grid.
+  internal bool IsPublished => valid && published;
 
   /// <summary>
   /// Debug draw is &lt; 1 second old
@@ -267,8 +272,10 @@ public sealed class VehicleRegion : IPoolable
     }
   }
 
-  internal void Init(IPathingManager pathing, VehicleDef def, int id, RegionGridType gridType)
+  internal void Init(IPathingManager pathing, VehicleDef def, int id, RegionGridType gridType,
+    bool published = true)
   {
+    this.published = published;
     vehicleDef = def;
     Id = id;
 
@@ -284,6 +291,11 @@ public sealed class VehicleRegion : IPoolable
 
     PathingManager = pathing;
     GridType = gridType;
+  }
+
+  internal void Publish()
+  {
+    published = true;
   }
 
   public void IncrementRefCount()
@@ -314,6 +326,7 @@ public sealed class VehicleRegion : IPoolable
     // the map and vehicleDef references. This may have gone to buffer and be picked
     // up for a different vehicle on a different map.
     valid = false;
+    published = false;
     Room = null;
     CellCount = 0;
     referenceCount = 0;

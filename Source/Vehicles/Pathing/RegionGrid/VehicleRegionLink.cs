@@ -155,7 +155,7 @@ public class VehicleRegionLink : IPoolable
   /// </summary>
   public override string ToString()
   {
-    return $"({regionA.Id},{regionB.Id}, regions=[spawn={span}, hash={UniqueHashCode()}])";
+    return $"({regionA?.Id},{regionB?.Id}, regions=[spawn={span}, hash={UniqueHashCode()}])";
   }
 
   public static SimpleColor WeightColor(float weight)

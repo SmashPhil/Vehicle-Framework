@@ -1,5 +1,8 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using DevTools.Testing;
 using UnityEngine.Assertions;
 using Verse;
@@ -8,6 +11,8 @@ using TestType = DevTools.Testing.TestType;
 namespace Vehicles.Tests;
 
 [TestFixture(TestType.Playing)]
+[TestCategory(TestCategoryNames.Pathing, TestCategoryNames.RegionGeneration)]
+[TestDescription("Ownership of shared vehicle region grids on a map, including lookups and transfers.")]
 internal sealed class Test_MapGridOwners
 {
   private VehicleGroup groupA;
@@ -55,6 +60,7 @@ internal sealed class Test_MapGridOwners
   }
 
   [Test]
+  [TestDescription("Checking ownership by vehicle def identifies the owner among defs that share a region grid.")]
   private void IsOwnerByVehicleDef()
   {
     Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA));
@@ -62,6 +68,7 @@ internal sealed class Test_MapGridOwners
   }
 
   [Test]
+  [TestDescription("Checking ownership by def index identifies the owner among defs that share a region grid.")]
   private void IsOwnerById()
   {
     Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
@@ -69,6 +76,7 @@ internal sealed class Test_MapGridOwners
   }
 
   [Test]
+  [TestDescription("Looking up either vehicle def returns the same region grid owner.")]
   private void GetOwner()
   {
     Expect.ReferencesAreEqual(VehicleDefA, pathing.GridOwners.GetOwner(VehicleDefA));
@@ -76,6 +84,7 @@ internal sealed class Test_MapGridOwners
   }
 
   [Test]
+  [TestDescription("Enumerating all piggies returns only the vehicle def sharing its owner's region grid.")]
   private void AllPiggies()
   {
     var piggies = pathing.GridOwners.AllPiggies.ToList();
@@ -84,6 +93,7 @@ internal sealed class Test_MapGridOwners
   }
 
   [Test]
+  [TestDescription("Enumerating piggies for the owner returns the vehicle def that shares its region grid.")]
   private void GetPiggies()
   {
     var piggies = pathing.GridOwners.GetPiggies(VehicleDefA).ToList();
@@ -92,6 +102,7 @@ internal sealed class Test_MapGridOwners
   }
 
   [Test]
+  [TestDescription("Transferring ownership to a piggy makes it the sole region grid owner.")]
   private void TransferOwnershipToPiggy()
   {
     Assert.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
@@ -101,7 +112,43 @@ internal sealed class Test_MapGridOwners
     Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefB.DefIndex));
   }
 
+  [Test, TestCategory(TestCategoryNames.Multithreading)]
+  [TestDescription("An owner lookup cannot observe the change before the owner list is updated.")]
+  private void GetOwnerCannotSeeHalfFinishedTransfer()
+  {
+    VehicleDef oldOwner = VehicleDefA;
+    VehicleDef newOwner = VehicleDefB;
+    TestMapGridOwners owners = new(pathing, [oldOwner, newOwner]);
+    Assert.AreEqual(oldOwner, owners.GetOwner(newOwner));
+
+    TimeSpan timeout = TimeSpan.FromSeconds(10);
+    Task transfer = new(() => owners.TransferOwnership(newOwner));
+    Thread worker = new(transfer.RunSynchronously) { IsBackground = true };
+    try
+    {
+      lock (owners.TransferLock)
+      {
+        worker.Start();
+        // The old transfer writes the mapping before it reaches this lock.
+        Assert.IsTrue(SpinWait.SpinUntil(() => transfer.IsCompleted ||
+          (worker.ThreadState & ThreadState.WaitSleepJoin) != 0, timeout),
+          "The transfer did not reach the ownership lock.");
+        Expect.ReferencesAreEqual(oldOwner, owners.GetOwner(oldOwner));
+      }
+    }
+    finally
+    {
+      if ((worker.ThreadState & ThreadState.Unstarted) == 0)
+      {
+        Assert.IsTrue(worker.Join(timeout), "The ownership transfer did not finish.");
+        transfer.GetAwaiter().GetResult();
+      }
+    }
+    Expect.ReferencesAreEqual(newOwner, owners.GetOwner(oldOwner));
+  }
+
   [Test]
+  [TestDescription("Transferring ownership to the current owner preserves the existing ownership.")]
   private void TransferOwnershipExistingOwner()
   {
     Assert.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
@@ -112,6 +159,7 @@ internal sealed class Test_MapGridOwners
   }
 
   [Test]
+  [TestDescription("Forfeiting ownership succeeds when a piggy has an enabled path grid and can take over.")]
   private void TryForfeitOwnershipToPiggy()
   {
     Assert.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
@@ -122,6 +170,7 @@ internal sealed class Test_MapGridOwners
   }
 
   [Test]
+  [TestDescription("Forfeiting ownership fails when the only piggy's path grid is disabled.")]
   private void TryForfeitOwnershipNoPiggy()
   {
     Assert.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
@@ -134,6 +183,12 @@ internal sealed class Test_MapGridOwners
     Assert.IsFalse(pathing.GridOwners.TryForfeitOwnership(VehicleDefA));
     Expect.IsTrue(pathing.GridOwners.IsOwner(VehicleDefA.DefIndex));
     Expect.IsFalse(pathing.GridOwners.IsOwner(VehicleDefB.DefIndex));
+  }
+
+  private sealed class TestMapGridOwners(IPathingManager pathing, List<VehicleDef> vehicleDefs)
+    : MapGridOwners(pathing, vehicleDefs)
+  {
+    public object TransferLock => gridOwnerLock;
   }
 
   private class MockPathingManager : IPathingManager
@@ -157,9 +212,10 @@ internal sealed class Test_MapGridOwners
       foreach (VehicleDef vehicleDef in vehicleDefs)
       {
         PathGrids[vehicleDef.DefIndex].RecalculateAllPerceivedPathCosts();
-        RegionData.regionAndRoomUpdater.Init();
-        RegionData.regionAndRoomUpdater.RebuildAllVehicleRegions();
       }
+
+      RegionData.regionAndRoomUpdater.Init();
+      RegionData.regionAndRoomUpdater.RebuildAllVehicleRegions();
     }
 
     private RegionData RegionData { get; }

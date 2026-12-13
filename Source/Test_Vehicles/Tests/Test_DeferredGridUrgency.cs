@@ -9,6 +9,7 @@ using TestType = DevTools.Testing.TestType;
 namespace Vehicles.Tests;
 
 [TestFixture(TestType.Playing)]
+[TestCategory(TestCategoryNames.RegionGeneration)]
 internal sealed class Test_DeferredGridUrgency
 {
   private VehiclePathingSystem mapping;
