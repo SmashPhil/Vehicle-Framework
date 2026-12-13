@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using CoreLib.Collections;
 using DevTools.Testing;
 using UnityEngine.Assertions;
@@ -6,6 +7,7 @@ using UnityEngine.Assertions;
 namespace CoreLib.Tests;
 
 [TestFixture(TestType.MainMenu)]
+[TestCategory(TestCategoryNames.Collections)]
 [TestDescription("IEnumerable extensions that build off linq and other similar utility methods.")]
 internal class Test_ExtEnumerable
 {
@@ -57,8 +59,39 @@ internal class Test_ExtEnumerable
     Expect.ReferencesAreEqual(item3, flattened[8]);
   }
 
+  [Test]
+  [TestDescription("DisposeAll calls Dispose once on every item.")]
+  private void DisposeAllDisposesEachItem()
+  {
+    DisposableItem first = new();
+    DisposableItem second = new();
+    DisposableItem[] items = [first, second];
+
+    items.DisposeAll();
+
+    Assert.AreEqual(1, first.DisposeCount);
+    Assert.AreEqual(1, second.DisposeCount);
+  }
+
+  [Test]
+  [TestDescription("DisposeAll accepts an empty collection.")]
+  private void DisposeAllAcceptsEmptyCollection()
+  {
+    Expect.DoesNotThrow(Array.Empty<DisposableItem>().DisposeAll);
+  }
+
   private class MockItem
   {
     public List<MockItem> Children { get; } = [];
+  }
+
+  private sealed class DisposableItem : IDisposable
+  {
+    public int DisposeCount { get; private set; }
+
+    public void Dispose()
+    {
+      DisposeCount++;
+    }
   }
 }

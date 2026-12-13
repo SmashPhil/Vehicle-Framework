@@ -4,6 +4,7 @@ using JetBrains.Annotations;
 
 namespace CoreLib.Collections;
 
+// TODO 1.8 - Move all non-rimworld extensions from SmashTools to CoreLib
 [PublicAPI]
 public static class Ext_IEnumerable
 {
@@ -36,6 +37,14 @@ public static class Ext_IEnumerable
           yield return item2;
         }
       }
+    }
+  }
+
+  public static void DisposeAll<T>(this IEnumerable<T> items) where T : IDisposable
+  {
+    foreach (T item in items)
+    {
+      item.Dispose();
     }
   }
 }
