@@ -652,9 +652,9 @@ public sealed class VehiclePathFollower : IExposable, IDisposable
     if (nextCell != vehicle.Position)
     {
       Map map = vehicle.Map;
-      foreach (int2 pos in EntityRectAt(vehicle, nextCell, vehicle.Rotation))
+      CellRect hitbox = vehicle.MinRect(nextCell);
+      foreach (IntVec3 cell in hitbox)
       {
-        IntVec3 cell = new(pos.x, 0, pos.y);
         if (cell.InBounds(map) && cell.GetEdifice(map)?.BlocksPawn(vehicle) is true)
         {
           PatherFailed();
