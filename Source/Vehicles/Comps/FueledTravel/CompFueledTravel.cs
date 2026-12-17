@@ -782,5 +782,10 @@ public class CompFueledTravel : VehicleComp, IRefundable
     }
 
     Scribe_Values.Look(ref postLoadReconnect, nameof(postLoadReconnect), defaultValue: false);
+
+    if (Scribe.mode == LoadSaveMode.PostLoadInit)
+    {
+      RevalidateFuelLeakage();
+    }
   }
 }
