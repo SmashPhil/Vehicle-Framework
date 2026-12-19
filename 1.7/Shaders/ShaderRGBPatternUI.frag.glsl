@@ -36,8 +36,8 @@ void main()
     vec4 finalColor = mainTexColor;
 
     vec2 scaledUV = vec2(
-        (uv.x + uMaterial._DisplacementX) * uMaterial._TileNum * uMaterial._ScaleX,
-        (uv.y + uMaterial._DisplacementY) * uMaterial._TileNum * uMaterial._ScaleY
+        (vUv.x + uMaterial._DisplacementX) * uMaterial._TileNum * uMaterial._ScaleX,
+        (vUv.y + uMaterial._DisplacementY) * uMaterial._TileNum * uMaterial._ScaleY
     );
 
     vec2 newUV = scaledUV * uMaterial._PatternTex_ST.zw + uMaterial._PatternTex_ST.xy;
