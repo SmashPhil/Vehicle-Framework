@@ -306,19 +306,36 @@ public class VehicleMod : Mod
     Find.WindowStack.Windows.FirstOrDefault(w => w is Dialog_NodeSettings)?.Close();
   }
 
-  [PublicAPI]
-  public static void GenerateImpliedDefs<T, D>(bool hotReload)
-    where T : IVehicleDefGenerator<D>, new()
-    where D : Def, new()
+  public static IEnumerable<Def> GenerateAllImpliedDefs(VehicleDef vehicleDef, bool hotReload)
   {
-    T generator = new();
-    foreach (VehicleDef vehicleDef in DefDatabase<VehicleDef>.AllDefsListForReading)
+    if (TryGenerateImpliedDef<GeneratorVehiclePawnKindDef, PawnKindDef>(vehicleDef, hotReload, out var pawnKindDef))
     {
-      if (generator.TryGenerateImpliedDef(vehicleDef, out D impliedDef, hotReload))
-        DefGenerator.AddImpliedDef(impliedDef, hotReload);
+      yield return pawnKindDef;
+    }
+    // TODO - Expected to fail since build def generation is incomplete
+    if (TryGenerateImpliedDef<GeneratorVehicleBuildDef, VehicleBuildDef>(vehicleDef, hotReload, out var buildDef))
+    {
+      yield return buildDef;
+    }
+
+    if (vehicleDef.GetCompProperties<CompProperties_VehicleLauncher>() is not null)
+    {
+      if (TryGenerateImpliedDef<GeneratorVehicleSkyfallerLeaving, ThingDef>(vehicleDef, hotReload, out var leavingDef))
+      {
+        yield return leavingDef;
+      }
+      if (TryGenerateImpliedDef<GeneratorVehicleSkyfallerIncoming, ThingDef>(vehicleDef, hotReload, out var incomingDef))
+      {
+        yield return incomingDef;
+      }
+      if (TryGenerateImpliedDef<GeneratorVehicleSkyfallerCrashing, ThingDef>(vehicleDef, hotReload, out var crashingDef))
+      {
+        yield return crashingDef;
+      }
     }
   }
 
+  [Obsolete("Use GenerateAllImpliedDefs instead.")] // TODO 1.8 - Remove
   public static bool GenerateImpliedDefs(VehicleDef vehicleDef, bool hotReload)
   {
     bool success = true;
@@ -335,12 +352,35 @@ public class VehicleMod : Mod
     return success;
   }
 
+  [Obsolete("Use overload that doesn't discard the def.")] // TODO 1.8 - Remove
   public static bool TryGenerateImpliedDef<T, D>(VehicleDef vehicleDef, bool hotReload)
     where T : IVehicleDefGenerator<D>, new()
     where D : Def, new()
   {
     T generator = new();
     return generator.TryGenerateImpliedDef(vehicleDef, out D impliedDef, hotReload);
+  }
+
+  public static bool TryGenerateImpliedDef<T, D>(VehicleDef vehicleDef, bool hotReload, out D impliedDef)
+    where T : IVehicleDefGenerator<D>, new()
+    where D : Def, new()
+  {
+    T generator = new();
+    return generator.TryGenerateImpliedDef(vehicleDef, out impliedDef, hotReload);
+  }
+
+  public static void GenerateImpliedDefs<T, D>(bool hotReload)
+    where T : IVehicleDefGenerator<D>, new()
+    where D : Def, new()
+  {
+    T generator = new();
+    foreach (VehicleDef vehicleDef in DefDatabase<VehicleDef>.AllDefsListForReading)
+    {
+      if (generator.TryGenerateImpliedDef(vehicleDef, out D impliedDef, hotReload))
+      {
+        DefGenerator.AddImpliedDef(impliedDef, hotReload);
+      }
+    }
   }
 
   /// <summary>

@@ -45,7 +45,6 @@ internal sealed class Test_AerialVehicle
         }
       ]
     };
-    mockSettings.vehicleDef = VehicleGroup.CreateVehicleDef(mockSettings);
   }
 
   [OneTimeTearDown]

@@ -103,8 +103,8 @@ internal sealed class Test_VehiclePawn_Health
         }
       ]
     };
-    VehicleDef def = VehicleGroup.CreateVehicleDef(settings);
-    def.statEvents =
+    using TransientDef<VehicleDef> transientDef = VehicleGroup.CreateVehicleDef(settings);
+    transientDef.Def.statEvents =
     [
       // There are stat value pulls for BodyIntegrity that would immediately recache the stat,
       // but we need to test before that happens so use atypical event listener and stat def. 
@@ -114,6 +114,7 @@ internal sealed class Test_VehiclePawn_Health
         eventDefs = [VehicleEventDefOf.DamageTaken]
       }
     ];
+    settings.vehicleDef = transientDef.Def;
     using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(settings);
 
     group.Spawn();

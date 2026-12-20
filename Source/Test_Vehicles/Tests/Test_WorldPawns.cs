@@ -16,8 +16,11 @@ internal sealed class Test_WorldPawns
   [Test]
   private void DestroyVehicleSpawned()
   {
-    VehicleGroup group = CreateTransientGroup();
-
+    using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(new VehicleGroup.MockSettings
+    {
+      drivers = 2,
+      passengers = 2
+    });
     group.Spawn();
     Assert.IsTrue(group.vehicle.Spawned);
     Pawn pawn = group.DisembarkOne();
@@ -47,8 +50,11 @@ internal sealed class Test_WorldPawns
   [Test]
   private void DestroyVehicleUnspawned()
   {
-    VehicleGroup group = CreateTransientGroup();
-
+    using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(new VehicleGroup.MockSettings
+    {
+      drivers = 2,
+      passengers = 2
+    });
     group.BoardAll();
     Assert.IsFalse(group.vehicle.Spawned);
     group.vehicle.DestroyVehicleAndPawns();
@@ -66,8 +72,11 @@ internal sealed class Test_WorldPawns
   [Test]
   private void DestroyVehicleDeSpawned()
   {
-    VehicleGroup group = CreateTransientGroup();
-
+    using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(new VehicleGroup.MockSettings
+    {
+      drivers = 2,
+      passengers = 2
+    });
     group.Spawn();
     Assert.IsTrue(group.vehicle.Spawned);
     foreach (Pawn pawn in group.pawns)
@@ -104,7 +113,11 @@ internal sealed class Test_WorldPawns
   [Test]
   private void DestroyVehicleCaravan()
   {
-    VehicleGroup group = CreateTransientGroup();
+    using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(new VehicleGroup.MockSettings
+    {
+      drivers = 2,
+      passengers = 2
+    });
     group.BoardAll();
     Assert.IsFalse(group.vehicle.Spawned);
 
@@ -147,8 +160,11 @@ internal sealed class Test_WorldPawns
   [Test]
   private void DestroyVehicleAerialVehicle()
   {
-    VehicleGroup group = CreateTransientGroup();
-
+    using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(new VehicleGroup.MockSettings
+    {
+      drivers = 2,
+      passengers = 2
+    });
     group.BoardAll();
     Assert.IsFalse(group.vehicle.Spawned);
     group.vehicle.DestroyVehicleAndPawns();
@@ -160,46 +176,5 @@ internal sealed class Test_WorldPawns
       Expect.IsTrue(pawn.Destroyed);
       Expect.IsTrue(Find.WorldPawns.Contains(pawn));
     }
-  }
-
-  private static VehicleGroup CreateTransientGroup()
-  {
-    VehicleDef vehicleDef =
-      TestDefGenerator.CreateTransientVehicleDef("VehicleDef_ForDestruction", null);
-    vehicleDef.vehicleStats =
-    [
-      new VehicleStatModifier
-      {
-        statDef = VehicleStatDefOf.MoveSpeed,
-        value = 10
-      }
-    ];
-
-    vehicleDef.properties.roles =
-    [
-      new VehicleRole
-      {
-        key = "Passenger",
-        slots = 2
-      },
-      new VehicleRole
-      {
-        key = "Driver",
-        slots = 2,
-        slotsToOperate = 2,
-
-        handlingTypes = HandlingType.Movement
-      }
-    ];
-    // VehicleDef needs to be complete by this point for PostGeneration events
-    VehiclePawn vehicle = VehicleSpawner.GenerateVehicle(vehicleDef, Faction.OfPlayer);
-    VehicleGroup group = new(vehicle);
-    for (int i = 0; i < vehicle.handlers.Sum(handler => handler.role.Slots); i++)
-    {
-      Pawn colonist = PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer);
-      Assert.IsNotNull(colonist);
-      group.pawns.Add(colonist);
-    }
-    return group;
   }
 }

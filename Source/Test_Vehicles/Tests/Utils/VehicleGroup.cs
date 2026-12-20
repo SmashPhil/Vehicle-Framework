@@ -1,9 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using DevTools.Testing;
 using JetBrains.Annotations;
 using RimWorld;
-using SmashTools;
 using UnityEngine.Assertions;
 using Verse;
 
@@ -20,7 +20,9 @@ public sealed class VehicleGroup : IDisposable
     this.vehicle = vehicle;
   }
 
-  private bool HasTransientDef { get; set; }
+  private TransientDef<VehicleDef> TransientDef { get; set; }
+
+  private bool HasTransientDef => TransientDef.Def != null;
 
   // NOTE - many tests rely on the behavior that spawning the vehicle group will immediately board all pawns.
   // This should not be changed without first checking every location a vehicle group is spawned.
@@ -145,14 +147,11 @@ public sealed class VehicleGroup : IDisposable
     {
       vehicle.Destroy();
     }
-    if (HasTransientDef)
-    {
-      vehicle.VehicleDef.Dispose();
-    }
+    TransientDef.Dispose();
     Assert.IsTrue(vehicle.Destroyed);
   }
 
-  public static VehicleDef CreateVehicleDef(MockSettings settings)
+  public static TransientDef<VehicleDef> CreateVehicleDef(MockSettings settings)
   {
     return TestDefGenerator.CreateTransientVehicleDef($"VehicleDef_MOCK_{Rand.Int}", settings);
   }
@@ -160,20 +159,20 @@ public sealed class VehicleGroup : IDisposable
   public static VehicleGroup CreateBasicVehicleGroup(MockSettings settings)
   {
     VehicleDef vehicleDef;
-    bool transientDef = false;
+    TransientDef<VehicleDef> transientDef = default;
     if (settings.vehicleDef != null)
     {
       vehicleDef = settings.vehicleDef;
     }
     else
     {
-      vehicleDef = CreateVehicleDef(settings);
-      transientDef = true;
+      transientDef = CreateVehicleDef(settings);
+      vehicleDef = transientDef.Def;
     }
 
     // VehicleDef needs to be complete by this point for PostGeneration events
     VehiclePawn vehicle = VehicleSpawner.GenerateVehicle(vehicleDef, settings.faction);
-    VehicleGroup group = new(vehicle) { HasTransientDef = transientDef };
+    VehicleGroup group = new(vehicle) { TransientDef = transientDef };
     for (int i = 0; i < settings.drivers + settings.passengers; i++)
     {
       PawnGenerationRequest request = new(PawnKindDefOf.Colonist,

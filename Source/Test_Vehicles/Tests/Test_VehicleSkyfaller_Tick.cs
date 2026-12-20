@@ -59,7 +59,6 @@ internal sealed class Test_VehicleSkyfaller_Tick
         }
       ]
     };
-    mockSettings.vehicleDef = VehicleGroup.CreateVehicleDef(mockSettings);
   }
 
   [Test]

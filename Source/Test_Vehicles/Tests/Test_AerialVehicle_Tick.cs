@@ -17,9 +17,6 @@ namespace Vehicles.Tests;
 [TestDescription("AerialVehicle global tick rates for all pawns in the vehicle.")]
 internal sealed class Test_AerialVehicle_Tick
 {
-  private const int StartTile = 1;
-  private const int DestTile = 2;
-
   private static readonly MethodInfo PawnUpdateRateTicks =
     AccessTools.PropertyGetter(typeof(Pawn), nameof(Pawn.UpdateRateTicks));
 
@@ -61,7 +58,6 @@ internal sealed class Test_AerialVehicle_Tick
         }
       ]
     };
-    mockSettings.vehicleDef = VehicleGroup.CreateVehicleDef(mockSettings);
   }
 
   [Test]

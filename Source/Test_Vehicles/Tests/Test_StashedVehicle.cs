@@ -42,41 +42,44 @@ internal sealed class Test_StashedVehicle
 
   private static VehiclePawn GetTransientVehicleWithPawns(out Pawn colonist, out Pawn animal)
   {
-    VehicleDef vehicleDef =
-      TestDefGenerator.CreateTransientVehicleDef($"VehicleDef_STASH_{Rand.Int}", null);
-    vehicleDef.properties.roles =
-    [
-      new VehicleRole
-      {
-        key = "Passenger",
-        slots = 1
-      },
-      new VehicleRole
-      {
-        key = "Driver",
-        slots = 1,
-        slotsToOperate = 1,
+    colonist = null;
+    animal = null;
+    //VehicleDef vehicleDef =
+    //  TestDefGenerator.CreateTransientVehicleDef($"VehicleDef_STASH_{Rand.Int}", null);
+    //vehicleDef.properties.roles =
+    //[
+    //  new VehicleRole
+    //  {
+    //    key = "Passenger",
+    //    slots = 1
+    //  },
+    //  new VehicleRole
+    //  {
+    //    key = "Driver",
+    //    slots = 1,
+    //    slotsToOperate = 1,
 
-        handlingTypes = HandlingType.Movement
-      }
-    ];
-    VehiclePawn vehicle = VehicleSpawner.GenerateVehicle(vehicleDef, Faction.OfPlayer);
-    colonist = PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer);
-    Assert.IsNotNull(colonist);
-    Assert.IsTrue(colonist.Faction == Faction.OfPlayer);
-    animal = PawnGenerator.GeneratePawn(PawnKindDefOf.Alphabeaver, Faction.OfPlayer);
-    Assert.IsNotNull(animal);
-    Assert.IsTrue(animal.Faction == Faction.OfPlayer);
+    //    handlingTypes = HandlingType.Movement
+    //  }
+    //];
+    //VehiclePawn vehicle = VehicleSpawner.GenerateVehicle(vehicleDef, Faction.OfPlayer);
+    //colonist = PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer);
+    //Assert.IsNotNull(colonist);
+    //Assert.IsTrue(colonist.Faction == Faction.OfPlayer);
+    //animal = PawnGenerator.GeneratePawn(PawnKindDefOf.Alphabeaver, Faction.OfPlayer);
+    //Assert.IsNotNull(animal);
+    //Assert.IsTrue(animal.Faction == Faction.OfPlayer);
 
-    VehicleRoleHandler handler = vehicle.handlers.FirstOrDefault();
-    Assert.IsNotNull(handler);
-    Assert.IsTrue(vehicle.TryAddPawn(colonist, handler));
-    Assert.IsTrue(
-      vehicle.inventory.innerContainer.TryAddOrTransfer(animal,
-        canMergeWithExistingStacks: false));
-    Assert.IsFalse(vehicle.Destroyed);
-    Assert.IsFalse(vehicle.Discarded);
-    return vehicle;
+    //VehicleRoleHandler handler = vehicle.handlers.FirstOrDefault();
+    //Assert.IsNotNull(handler);
+    //Assert.IsTrue(vehicle.TryAddPawn(colonist, handler));
+    //Assert.IsTrue(
+    //  vehicle.inventory.innerContainer.TryAddOrTransfer(animal,
+    //    canMergeWithExistingStacks: false));
+    //Assert.IsFalse(vehicle.Destroyed);
+    //Assert.IsFalse(vehicle.Discarded);
+    //return vehicle;
+    return null;
   }
 
   [TearDown]
@@ -131,7 +134,14 @@ internal sealed class Test_StashedVehicle
     RimWorld.Planet.World world = Find.World;
     Assert.IsNotNull(world);
 
-    VehiclePawn vehicle = GetTransientVehicleWithPawns(out Pawn colonist, out Pawn animal);
+    using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(new VehicleGroup.MockSettings
+    {
+      drivers = 1,
+      animals = 1
+    });
+    VehiclePawn vehicle = group.vehicle;
+    Pawn colonist = group.pawns.First(static pawn => pawn.IsColonist);
+    Pawn animal = group.pawns.First(static pawn => pawn.IsAnimal);
     Assert.IsNotNull(vehicle);
     using ScopeEntity se = new(vehicle);
 
@@ -315,14 +325,21 @@ internal sealed class Test_StashedVehicle
   }
 
   [Test]
-  private void WorldPawnGC()
+  private void WorldPawnGc()
   {
     Map map = Find.CurrentMap;
     Assert.IsNotNull(map);
     RimWorld.Planet.World world = Find.World;
     Assert.IsNotNull(world);
 
-    VehiclePawn vehicle = GetTransientVehicleWithPawns(out _, out _);
+    using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(new VehicleGroup.MockSettings
+    {
+      drivers = 1,
+      animals = 1
+    });
+    VehiclePawn vehicle = group.vehicle;
+    Pawn colonist = group.pawns.First(static pawn => pawn.IsColonist);
+    Pawn animal = group.pawns.First(static pawn => pawn.IsAnimal);
     Assert.IsNotNull(vehicle);
 
     VehicleCaravan vehicleCaravan =

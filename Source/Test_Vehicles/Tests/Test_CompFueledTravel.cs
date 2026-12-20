@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using DevTools.Testing;
@@ -6,6 +7,7 @@ using RimWorld;
 using SmashTools;
 using UnityEngine;
 using UnityEngine.Assertions;
+using Vehicles.Compatibility;
 using Vehicles.World;
 using Verse;
 using ScopedPathStatus =
@@ -16,7 +18,7 @@ namespace Vehicles.Tests;
 [TestFixture(TestType.Playing)]
 [TestCategory(TestCategoryNames.VehiclePawn, TestCategoryNames.Events)]
 [TestDescription("Mechanics related to fuel for vehicle pawns.")]
-internal sealed class Test_CompFueledTravel
+internal sealed class Test_CompFueledTravel : IWorldGeneration
 {
   private const int FuelCapacity = 50;
   private const float FuelConsumptionRate = 25;
@@ -24,6 +26,8 @@ internal sealed class Test_CompFueledTravel
   private const int FuelLeakMaxHealth = 100;
   private const float FuelLeakHealthPercent = 0.5f;
   private const float FuelLeakHealth = FuelLeakMaxHealth * FuelLeakHealthPercent;
+
+  WorldGenerationSettings IWorldGeneration.WorldGenerationSettings => new();
 
   private static void AddFuelToInventory(VehiclePawn vehicle, int count)
   {
@@ -601,6 +605,80 @@ internal sealed class Test_CompFueledTravel
     Assert.AreEqual(FuelLeakHealth, component.Health);
     Assert.AreEqual(expected: 1, listener.CountRaised);
     Expect.IsTrue(compFuel.FuelLeaking);
+  }
+
+  [Test]
+  [LoadIfModsActive(ModPackageIds.VanillaVehiclesExpanded)]
+  [TestDescription("A leaking fuel tank continues to lose fuel after saving and reloading.")]
+  private IEnumerator FuelLeakAfterSaveAndReload()
+  {
+    // The Toad has a registered vehicle and pawn-kind def, so RimWorld can load it from a save.
+    using VehicleGroup group = CreateFuelLeakGroup();
+    VehiclePawn vehicle = group.vehicle;
+    VehicleDef vehicleDef = vehicle.VehicleDef;
+    int vehicleId = vehicle.thingIDNumber;
+    Game originalGame = Current.Game;
+    try
+    {
+      group.Spawn();
+      Assert.IsFalse(vehicle.Drafted);
+      CompFueledTravel compFuel = vehicle.CompFueledTravel;
+      Assert.IsNotNull(compFuel);
+      VehicleComponent tank = vehicle.statHandler.GetComponent(FuelLeakComponentKey);
+      Assert.IsNotNull(tank);
+      Reactor_FuelLeak reactor = tank.props.GetReactor<Reactor_FuelLeak>();
+      Assert.IsNotNull(reactor);
+      compFuel.Refuel(compFuel.FuelCapacity);
+      tank.SetHealth(tank.MaxHealth * reactor.healthPercent);
+      float tankHealth = tank.Health;
+      int leakInterval =
+        CompFueledTravel.TicksPerLeak(tank.HealthPercent, reactor.healthPercent, reactor.rate);
+      Assert.IsTrue(leakInterval > 0);
+      Assert.IsTrue(compFuel.FuelLeaking);
+      float fuelBeforeLeak = compFuel.Fuel;
+      TickLeakInterval();
+      Assert.IsTrue(compFuel.Fuel < fuelBeforeLeak);
+
+      TestActions.ClearVanillaVehiclesExpandedTrackerCache();
+      yield return new WaitForSaveAndReload();
+
+      VehiclePawn reloadedVehicle = FindVehicle();
+      Assert.IsNotNull(reloadedVehicle);
+      Assert.IsFalse(ReferenceEquals(vehicle, reloadedVehicle));
+      Assert.IsFalse(reloadedVehicle.Drafted);
+      Assert.AreEqual(tankHealth, reloadedVehicle.statHandler.GetComponent(FuelLeakComponentKey).Health);
+
+      CompFueledTravel reloadedFuel = reloadedVehicle.CompFueledTravel;
+      Assert.IsNotNull(reloadedFuel);
+      float fuelOnLoad = reloadedFuel.Fuel;
+      Assert.IsTrue(fuelOnLoad > 0);
+      TickLeakInterval();
+      Expect.LessThan(reloadedFuel.Fuel, fuelOnLoad, "The parked vehicle should lose fuel after reload.");
+      Expect.IsTrue(reloadedFuel.FuelLeaking, "The damaged tank should still be leaking after reload.");
+
+      void TickLeakInterval()
+      {
+        for (int i = 0; i < leakInterval; i++)
+        {
+          Find.TickManager.DoSingleTick();
+        }
+      }
+    }
+    finally
+    {
+      // Reload replaces the vehicle instance owned by the original group.
+      if (Current.Game == originalGame)
+      {
+        group.Dispose();
+      }
+      else if (FindVehicle() is { } reloadedVehicle)
+      {
+        new VehicleGroup(reloadedVehicle).Dispose();
+      }
+    }
+
+    VehiclePawn FindVehicle() => Find.CurrentMap?.listerThings.ThingsOfDef(vehicleDef)
+     .OfType<VehiclePawn>().FirstOrDefault(candidate => candidate.thingIDNumber == vehicleId);
   }
 
   [Test]

@@ -1,7 +1,5 @@
 ﻿using System.Linq;
 using DevTools.Testing;
-using RimWorld;
-using SmashTools;
 using UnityEngine.Assertions;
 using Verse;
 
@@ -21,10 +19,10 @@ internal sealed class Test_VehiclePawn
 		});
 		group.Spawn();
 
-		Pawn pawn = group.pawns.FirstOrDefault();
-		Assert.IsTrue(pawn.InVehicle());
-		Assert.IsTrue(pawn.ParentHolder is VehicleRoleHandler);
-		Thing firstParentThing = ThingOwnerUtility.GetFirstParentThing(pawn);
+		Pawn driver = group.pawns.First();
+		Assert.IsTrue(driver.InVehicle());
+		Assert.IsTrue(driver.ParentHolder is VehicleRoleHandler);
+		Thing firstParentThing = ThingOwnerUtility.GetFirstParentThing(driver);
 		Expect.ReferencesAreEqual(group.vehicle, firstParentThing);
 	}
 
@@ -38,35 +36,22 @@ internal sealed class Test_VehiclePawn
 		});
 		group.Spawn();
 
-		Pawn pawn = group.pawns.FirstOrDefault();
-		Assert.IsTrue(pawn.InVehicle());
-		Assert.IsTrue(pawn.ParentHolder is Pawn_InventoryTracker { pawn: VehiclePawn });
-		Thing firstParentThing = ThingOwnerUtility.GetFirstParentThing(pawn);
+		Pawn animal = group.pawns.First();
+		Assert.IsTrue(animal.InVehicle());
+		Assert.IsTrue(animal.ParentHolder is Pawn_InventoryTracker { pawn: VehiclePawn });
+		Thing firstParentThing = ThingOwnerUtility.GetFirstParentThing(animal);
 		Expect.ReferencesAreEqual(group.vehicle, firstParentThing);
 	}
 
 	[Test]
   private void SpawnDestroy()
   {
-    VehicleDef vehicleDef =
-      TestDefGenerator.CreateTransientVehicleDef("VehicleDef_ForDestruction", null);
-    Assert.IsNotNull(vehicleDef);
-
-    vehicleDef.properties.roles =
-    [
-      new VehicleRole
-      {
-        key = "Driver",
-        slots = 1,
-        slotsToOperate = 1,
-
-        handlingTypes = HandlingType.Movement
-      }
-    ];
-    VehiclePawn vehicle = VehicleSpawner.GenerateVehicle(vehicleDef, Faction.OfPlayer);
-    Assert.IsNotNull(vehicle);
-    Pawn colonist = PawnGenerator.GeneratePawn(PawnKindDefOf.Colonist, Faction.OfPlayer);
-    Assert.IsNotNull(colonist);
+    using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(new VehicleGroup.MockSettings
+    {
+      drivers = 1
+    });
+    VehiclePawn vehicle = group.vehicle;
+    Pawn colonist = group.pawns.First(static pawn => pawn.IsColonist);
     Assert.IsTrue(vehicle.TryAddPawn(colonist));
     Assert.IsTrue(colonist.InVehicle());
     Assert.IsTrue(vehicle.AllPawnsAboard.Contains(colonist));

@@ -20,12 +20,12 @@ internal sealed class Test_MaterialPool_Lifetime
     Assert.IsTrue(VehicleMod.settings.main.useCustomShaders);
 
     VehicleGroup.MockSettings settings = new();
-    VehicleDef vehicleDef = CreateVehicleDef(settings);
-    vehicleDef.graphicData.shaderType = VehicleShaderTypeDefOf.CutoutComplexRGB;
-
+    
     using MaterialPoolWatcher vehicleMats = new();
     using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(settings);
     VehiclePawn vehicle = group.vehicle;
+    VehicleDef vehicleDef = vehicle.VehicleDef;
+    vehicleDef.graphicData.shaderType = VehicleShaderTypeDefOf.CutoutComplexRGB;
     using VehicleTestCase vtc = new(vehicle, map, TestUtils.GetTestArea(map.Center, vehicleDef.Size));
     group.Spawn();
 
@@ -73,13 +73,13 @@ internal sealed class Test_MaterialPool_Lifetime
         }
       ]
     };
-    VehicleDef vehicleDef = CreateVehicleDef(settings);
     turretDef.graphicData.shaderType = VehicleShaderTypeDefOf.CutoutComplexRGB;
     turretDef.graphics[0].graphicData.shaderType = VehicleShaderTypeDefOf.CutoutComplexRGB;
 
     using MaterialPoolWatcher vehicleMats = new();
     using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(settings);
     VehiclePawn vehicle = group.vehicle;
+    VehicleDef vehicleDef = vehicle.VehicleDef;
     using VehicleTestCase vtc = new(vehicle, map, TestUtils.GetTestArea(map.Center, vehicleDef.Size));
     group.Spawn();
 
@@ -132,12 +132,12 @@ internal sealed class Test_MaterialPool_Lifetime
         graphicOverlays = [overlayData]
       }
     };
-    VehicleDef vehicleDef = CreateVehicleDef(settings);
     overlayData.graphicData.shaderType = VehicleShaderTypeDefOf.CutoutComplexRGB;
 
     using MaterialPoolWatcher vehicleMats = new();
     using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(settings);
     VehiclePawn vehicle = group.vehicle;
+    VehicleDef vehicleDef = vehicle.VehicleDef;
     using VehicleTestCase vtc = new(vehicle, map, TestUtils.GetTestArea(map.Center, vehicleDef.Size));
     group.Spawn();
 
@@ -180,12 +180,12 @@ internal sealed class Test_MaterialPool_Lifetime
     {
       comps = [new CompProperties_UpgradeTree { def = treeDef }]
     };
-    VehicleDef vehicleDef = CreateVehicleDef(settings);
     overlayData.graphicData.shaderType = VehicleShaderTypeDefOf.CutoutComplexRGB;
 
     using MaterialPoolWatcher vehicleMats = new();
     using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(settings);
     VehiclePawn vehicle = group.vehicle;
+    VehicleDef vehicleDef = vehicle.VehicleDef;
     using VehicleTestCase vtc = new(vehicle, map, TestUtils.GetTestArea(map.Center, vehicleDef.Size));
     group.Spawn();
 
@@ -252,12 +252,12 @@ internal sealed class Test_MaterialPool_Lifetime
         new CompProperties_UpgradeTree { def = treeDef }
       ]
     };
-    VehicleDef vehicleDef = CreateVehicleDef(settings);
     turretDef.graphicData.shaderType = VehicleShaderTypeDefOf.CutoutComplexRGB;
 
     using MaterialPoolWatcher vehicleMats = new();
     using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(settings);
     VehiclePawn vehicle = group.vehicle;
+    VehicleDef vehicleDef = vehicle.VehicleDef;
     using VehicleTestCase vtc = new(vehicle, map, TestUtils.GetTestArea(map.Center, vehicleDef.Size));
     group.Spawn();
 
@@ -286,13 +286,6 @@ internal sealed class Test_MaterialPool_Lifetime
     Expect.AreEqual(expected: 1, vehicleMats.CacheTargets);
     vehicle.Destroy();
     Expect.IsTrue(vehicleMats.AllFree, "Materials left over after turret upgrade was destroyed.");
-  }
-
-  private static VehicleDef CreateVehicleDef(VehicleGroup.MockSettings settings)
-  {
-    VehicleDef vehicleDef = VehicleGroup.CreateVehicleDef(settings);
-    settings.vehicleDef = vehicleDef;
-    return vehicleDef;
   }
 
   private static GraphicDataRGB CreateGraphicData(System.Type graphicClass)

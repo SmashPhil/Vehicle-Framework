@@ -21,7 +21,23 @@ internal sealed class Test_WorldTargeter
     const int StartTile = 1;
     const int DestTile = 2;
 
-    using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(GetLauncherSettings());
+    using VehicleGroup group = VehicleGroup.CreateBasicVehicleGroup(new VehicleGroup.MockSettings
+    {
+      drivers = 1,
+      passengers = 1,
+      comps =
+      [
+        new CompProperties_VehicleLauncher
+        {
+          compClass = typeof(CompVehicleLauncher),
+          launchProtocol = new DefaultTakeoff
+          {
+            launchProperties = new LaunchProtocolProperties(),
+            landingProperties = new LaunchProtocolProperties()
+          }
+        }
+      ]
+    });
     group.BoardAll();
     VehicleCaravan caravan =
       CaravanHelper.MakeVehicleCaravan([group.vehicle], Faction.OfPlayer, StartTile, true);
@@ -45,28 +61,5 @@ internal sealed class Test_WorldTargeter
     VehicleCaravan newCaravan = group.vehicle.GetVehicleCaravan();
     Assert.IsNotNull(newCaravan);
     using ScopeWorldObject swoNew = new(newCaravan);
-  }
-
-  private static VehicleGroup.MockSettings GetLauncherSettings()
-  {
-    var settings = new VehicleGroup.MockSettings
-    {
-      drivers = 1,
-      passengers = 1,
-      comps =
-      [
-        new CompProperties_VehicleLauncher
-        {
-          compClass = typeof(CompVehicleLauncher),
-          launchProtocol = new DefaultTakeoff
-          {
-            launchProperties = new LaunchProtocolProperties(),
-            landingProperties = new LaunchProtocolProperties()
-          }
-        }
-      ]
-    };
-    settings.vehicleDef = VehicleGroup.CreateVehicleDef(settings);
-    return settings;
   }
 }

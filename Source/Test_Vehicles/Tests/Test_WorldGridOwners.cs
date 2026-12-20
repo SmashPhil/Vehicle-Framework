@@ -13,8 +13,12 @@ namespace Vehicles.Tests;
 [TestDescription("World vehicle grid ownership and reachability equivalence.")]
 internal sealed class Test_WorldGridOwners
 {
-  private VehicleDef vehicleDefA;
-  private VehicleDef vehicleDefB;
+  private TransientDef<VehicleDef> vehicleDefA;
+  private TransientDef<VehicleDef> vehicleDefB;
+
+  private VehicleDef VehicleDefA => vehicleDefA.Def;
+
+  private VehicleDef VehicleDefB => vehicleDefB.Def;
 
   [SetUp]
   private void CreateVehicleDefs()
@@ -26,10 +30,8 @@ internal sealed class Test_WorldGridOwners
   [TearDown]
   private void DisposeVehicleDefs()
   {
-    vehicleDefA?.Dispose();
-    vehicleDefB?.Dispose();
-    vehicleDefA = null;
-    vehicleDefB = null;
+    VehicleDefA.Dispose();
+    VehicleDefB.Dispose();
   }
 
   [Test]
@@ -45,43 +47,43 @@ internal sealed class Test_WorldGridOwners
   private void MatchingVehiclesShareOwner()
   {
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsTrue(owners.MatchingReachability(vehicleDefA, vehicleDefB));
+    Expect.IsTrue(owners.MatchingReachability(VehicleDefA, VehicleDefB));
     Expect.IsTrue(owners.AnyOwners);
     Expect.AreEqual(expected: 1, owners.AllOwners.Length);
-    Expect.ReferencesAreEqual(vehicleDefA, owners.AllOwners[0]);
+    Expect.ReferencesAreEqual(VehicleDefA, owners.AllOwners[0]);
   }
 
   [Test]
   private void CustomCostMatchesItself()
   {
-    vehicleDefA.properties.customBiomeCosts[BiomeDefOf.Ocean] = 1f;
+    VehicleDefA.properties.customBiomeCosts[BiomeDefOf.Ocean] = 1f;
 
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsTrue(owners.MatchingReachability(vehicleDefA, vehicleDefA));
+    Expect.IsTrue(owners.MatchingReachability(VehicleDefA, VehicleDefA));
   }
 
   [Test]
   private void IsOwnerByVehicleDef()
   {
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsTrue(owners.IsOwner(vehicleDefA));
-    Expect.IsFalse(owners.IsOwner(vehicleDefB));
+    Expect.IsTrue(owners.IsOwner(VehicleDefA));
+    Expect.IsFalse(owners.IsOwner(VehicleDefB));
   }
 
   [Test]
   private void IsOwnerById()
   {
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsTrue(owners.IsOwner(vehicleDefA));
-    Expect.IsFalse(owners.IsOwner(vehicleDefB));
+    Expect.IsTrue(owners.IsOwner(VehicleDefA));
+    Expect.IsFalse(owners.IsOwner(VehicleDefB));
   }
 
   [Test]
   private void GetOwner()
   {
     WorldGridOwners owners = CreateGridOwners();
-    Expect.ReferencesAreEqual(vehicleDefA, owners.GetOwner(vehicleDefA));
-    Expect.ReferencesAreEqual(vehicleDefA, owners.GetOwner(vehicleDefB));
+    Expect.ReferencesAreEqual(VehicleDefA, owners.GetOwner(VehicleDefA));
+    Expect.ReferencesAreEqual(VehicleDefA, owners.GetOwner(VehicleDefB));
   }
 
   [Test]
@@ -90,40 +92,40 @@ internal sealed class Test_WorldGridOwners
     WorldGridOwners owners = CreateGridOwners();
     List<VehicleDef> piggies = owners.AllPiggies.ToList();
     Expect.AreEqual(expected: 1, piggies.Count);
-    Expect.ReferencesAreEqual(vehicleDefB, piggies[0]);
+    Expect.ReferencesAreEqual(VehicleDefB, piggies[0]);
   }
 
   [Test]
   private void GetPiggies()
   {
     WorldGridOwners owners = CreateGridOwners();
-    List<VehicleDef> piggies = owners.GetPiggies(vehicleDefA).ToList();
+    List<VehicleDef> piggies = owners.GetPiggies(VehicleDefA).ToList();
     Expect.AreEqual(expected: 1, piggies.Count);
-    Expect.ReferencesAreEqual(vehicleDefB, piggies[0]);
+    Expect.ReferencesAreEqual(VehicleDefB, piggies[0]);
   }
 
   [Test]
   private void ForceTransferOwnershipToPiggy()
   {
     WorldGridOwners owners = CreateGridOwners();
-    owners.TransferOwnership(vehicleDefB);
-    Expect.IsFalse(owners.IsOwner(vehicleDefA));
-    Expect.IsTrue(owners.IsOwner(vehicleDefB));
+    owners.TransferOwnership(VehicleDefB);
+    Expect.IsFalse(owners.IsOwner(VehicleDefA));
+    Expect.IsTrue(owners.IsOwner(VehicleDefB));
   }
 
   [Test]
   private void TryForfeitOwnershipNoPiggy()
   {
-    WorldGridOwners owners = new([vehicleDefA]);
-    Expect.IsFalse(owners.TryForfeitOwnership(vehicleDefA));
-    Expect.IsTrue(owners.IsOwner(vehicleDefA));
+    WorldGridOwners owners = new([VehicleDefA]);
+    Expect.IsFalse(owners.TryForfeitOwnership(VehicleDefA));
+    Expect.IsTrue(owners.IsOwner(VehicleDefA));
   }
 
   [Test]
   private void TryForfeitOwnershipWithPiggy()
   {
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsFalse(owners.TryForfeitOwnership(vehicleDefA));
+    Expect.IsFalse(owners.TryForfeitOwnership(VehicleDefA));
   }
 
   [TestCase(CostKind.Biome)]
@@ -131,12 +133,12 @@ internal sealed class Test_WorldGridOwners
   [TestCase(CostKind.Hilliness)]
   private void EqualCustomCostsShareReachability(CostKind costKind)
   {
-    SetCost(vehicleDefA, costKind, 1f);
-    SetCost(vehicleDefB, costKind, 1f);
+    SetCost(VehicleDefA, costKind, 1f);
+    SetCost(VehicleDefB, costKind, 1f);
 
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsTrue(owners.MatchingReachability(vehicleDefA, vehicleDefB));
-    Expect.IsFalse(owners.IsOwner(vehicleDefB));
+    Expect.IsTrue(owners.MatchingReachability(VehicleDefA, VehicleDefB));
+    Expect.IsFalse(owners.IsOwner(VehicleDefB));
   }
 
   [TestCase(CostKind.Biome)]
@@ -144,157 +146,159 @@ internal sealed class Test_WorldGridOwners
   [TestCase(CostKind.Hilliness)]
   private void DifferentCustomCostsSeparateOwners(CostKind costKind)
   {
-    SetCost(vehicleDefA, costKind, 1f);
-    SetCost(vehicleDefB, costKind, 2f);
+    SetCost(VehicleDefA, costKind, 1f);
+    SetCost(VehicleDefB, costKind, 2f);
 
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsFalse(owners.MatchingReachability(vehicleDefA, vehicleDefB));
-    Expect.IsTrue(owners.IsOwner(vehicleDefB));
+    Expect.IsFalse(owners.MatchingReachability(VehicleDefA, VehicleDefB));
+    Expect.IsTrue(owners.IsOwner(VehicleDefB));
   }
 
   [TestCase(CostKind.Biome)]
   [TestCase(CostKind.Hilliness)]
   private void DifferentCustomPassabilitySeparatesOwners(CostKind costKind)
   {
-    SetCost(vehicleDefA, costKind, 1f);
-    SetCost(vehicleDefB, costKind, WorldVehiclePathGrid.ImpassableMovementDifficulty);
+    SetCost(VehicleDefA, costKind, 1f);
+    SetCost(VehicleDefB, costKind, WorldVehiclePathGrid.ImpassableMovementDifficulty);
 
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsFalse(owners.MatchingReachability(vehicleDefA, vehicleDefB));
-    Expect.IsFalse(owners.MatchingReachability(vehicleDefB, vehicleDefA));
-    Expect.IsTrue(owners.IsOwner(vehicleDefB));
+    Expect.IsFalse(owners.MatchingReachability(VehicleDefA, VehicleDefB));
+    Expect.IsFalse(owners.MatchingReachability(VehicleDefB, VehicleDefA));
+    Expect.IsTrue(owners.IsOwner(VehicleDefB));
   }
 
   [Test]
   private void MissingCustomCostSeparatesOwners()
   {
-    vehicleDefA.properties.customBiomeCosts[BiomeDefOf.Ocean] = 1f;
+    VehicleDefA.properties.customBiomeCosts[BiomeDefOf.Ocean] = 1f;
 
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsFalse(owners.MatchingReachability(vehicleDefA, vehicleDefB));
-    Expect.IsFalse(owners.MatchingReachability(vehicleDefB, vehicleDefA));
-    Expect.IsTrue(owners.IsOwner(vehicleDefB));
+    Expect.IsFalse(owners.MatchingReachability(VehicleDefA, VehicleDefB));
+    Expect.IsFalse(owners.MatchingReachability(VehicleDefB, VehicleDefA));
+    Expect.IsTrue(owners.IsOwner(VehicleDefB));
   }
 
   [Test]
   private void DifferentWorldImpassabilitySeparatesOwners()
   {
-    vehicleDefB.properties.defaultImpassable = DefaultImpassable.Biomes;
+    VehicleDefB.properties.defaultImpassable = DefaultImpassable.Biomes;
 
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsFalse(owners.MatchingReachability(vehicleDefA, vehicleDefB));
-    Expect.IsTrue(owners.IsOwner(vehicleDefB));
+    Expect.IsFalse(owners.MatchingReachability(VehicleDefA, VehicleDefB));
+    Expect.IsTrue(owners.IsOwner(VehicleDefB));
   }
 
   [Test]
   private void MapImpassabilityDoesNotSeparateWorldOwners()
   {
-    vehicleDefB.properties.defaultImpassable = DefaultImpassable.Terrain;
+    VehicleDefB.properties.defaultImpassable = DefaultImpassable.Terrain;
 
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsTrue(owners.MatchingReachability(vehicleDefA, vehicleDefB));
-    Expect.IsFalse(owners.IsOwner(vehicleDefB));
+    Expect.IsTrue(owners.MatchingReachability(VehicleDefA, VehicleDefB));
+    Expect.IsFalse(owners.IsOwner(VehicleDefB));
   }
 
   [Test]
   private void CombinedCostsCrossingImpassableThresholdSeparateOwners()
   {
-    vehicleDefA.properties.customBiomeCosts[BiomeDefOf.Ocean] = 600f;
-    vehicleDefB.properties.customBiomeCosts[BiomeDefOf.Ocean] = 1f;
-    vehicleDefA.properties.customHillinessCosts[Hilliness.Flat] = 500f;
-    vehicleDefB.properties.customHillinessCosts[Hilliness.Flat] = 500f;
+    VehicleDefA.properties.customBiomeCosts[BiomeDefOf.Ocean] = 600f;
+    VehicleDefB.properties.customBiomeCosts[BiomeDefOf.Ocean] = 1f;
+    VehicleDefA.properties.customHillinessCosts[Hilliness.Flat] = 500f;
+    VehicleDefB.properties.customHillinessCosts[Hilliness.Flat] = 500f;
 
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsFalse(owners.MatchingReachability(vehicleDefA, vehicleDefB));
-    Expect.IsTrue(owners.IsOwner(vehicleDefB));
+    Expect.IsFalse(owners.MatchingReachability(VehicleDefA, VehicleDefB));
+    Expect.IsTrue(owners.IsOwner(VehicleDefB));
   }
 
   [Test]
   private void RoadImpassabilitySeparatesOwners()
   {
-    vehicleDefB.properties.defaultImpassable = DefaultImpassable.Roads;
+    VehicleDefB.properties.defaultImpassable = DefaultImpassable.Roads;
 
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsFalse(owners.MatchingReachability(vehicleDefA, vehicleDefB));
-    Expect.IsTrue(owners.IsOwner(vehicleDefB));
+    Expect.IsFalse(owners.MatchingReachability(VehicleDefA, VehicleDefB));
+    Expect.IsTrue(owners.IsOwner(VehicleDefB));
   }
 
   [Test]
   private void DifferentPassableRoadsSeparateOwners()
   {
-    vehicleDefA.properties.defaultImpassable = DefaultImpassable.Roads;
-    vehicleDefB.properties.defaultImpassable = DefaultImpassable.Roads;
+    VehicleDefA.properties.defaultImpassable = DefaultImpassable.Roads;
+    VehicleDefB.properties.defaultImpassable = DefaultImpassable.Roads;
     RoadDef roadDef = new() { defName = "WorldGridOwners_TestRoad" };
-    vehicleDefA.properties.customRoadCosts[roadDef] = 1f;
+    VehicleDefA.properties.customRoadCosts[roadDef] = 1f;
 
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsFalse(owners.MatchingReachability(vehicleDefA, vehicleDefB));
-    Expect.IsTrue(owners.IsOwner(vehicleDefB));
+    Expect.IsFalse(owners.MatchingReachability(VehicleDefA, VehicleDefB));
+    Expect.IsTrue(owners.IsOwner(VehicleDefB));
   }
 
   [Test]
   private void MatchingRoadAccessSharesOwner()
   {
-    vehicleDefA.properties.defaultImpassable = DefaultImpassable.Roads;
-    vehicleDefB.properties.defaultImpassable = DefaultImpassable.Roads;
+    VehicleDefA.properties.defaultImpassable = DefaultImpassable.Roads;
+    VehicleDefB.properties.defaultImpassable = DefaultImpassable.Roads;
     RoadDef roadDef = new() { defName = "WorldGridOwners_TestRoad" };
-    vehicleDefA.properties.customRoadCosts[roadDef] = 1f;
-    vehicleDefB.properties.customRoadCosts[roadDef] = 2f;
+    VehicleDefA.properties.customRoadCosts[roadDef] = 1f;
+    VehicleDefB.properties.customRoadCosts[roadDef] = 2f;
 
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsTrue(owners.MatchingReachability(vehicleDefA, vehicleDefB));
-    Expect.IsFalse(owners.IsOwner(vehicleDefB));
+    Expect.IsTrue(owners.MatchingReachability(VehicleDefA, VehicleDefB));
+    Expect.IsFalse(owners.IsOwner(VehicleDefB));
   }
 
   [Test]
   private void RoadOverridesWithoutRestrictionShareOwner()
   {
     RoadDef roadDef = new() { defName = "WorldGridOwners_TestRoad" };
-    vehicleDefA.properties.customRoadCosts[roadDef] = 1f;
+    VehicleDefA.properties.customRoadCosts[roadDef] = 1f;
 
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsTrue(owners.MatchingReachability(vehicleDefA, vehicleDefB));
-    Expect.IsFalse(owners.IsOwner(vehicleDefB));
+    Expect.IsTrue(owners.MatchingReachability(VehicleDefA, VehicleDefB));
+    Expect.IsFalse(owners.IsOwner(VehicleDefB));
   }
 
   [Test]
   private void DifferentWinterCostsSeparateOwners()
   {
-    vehicleDefB.properties.winterCost = vehicleDefA.properties.winterCost + 1f;
+    VehicleDefB.properties.winterCost = VehicleDefA.properties.winterCost + 1f;
 
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsFalse(owners.MatchingReachability(vehicleDefA, vehicleDefB));
-    Expect.IsTrue(owners.IsOwner(vehicleDefB));
+    Expect.IsFalse(owners.MatchingReachability(VehicleDefA, VehicleDefB));
+    Expect.IsTrue(owners.IsOwner(VehicleDefB));
   }
 
   [Test]
   private void DifferentMovementCapabilitySeparatesOwners()
   {
-    vehicleDefB.Dispose();
-    vehicleDefB = CreateVehicleDef(1, VehiclePermissions.None);
-
+    using TransientDef<VehicleDef> vehicleDef = VehicleGroup.CreateVehicleDef(new VehicleGroup.MockSettings
+    {
+      permissions = VehiclePermissions.None
+    });
     WorldGridOwners owners = CreateGridOwners();
-    Expect.IsTrue(owners.MatchingReachability(vehicleDefA, vehicleDefB));
-    Expect.IsTrue(owners.IsOwner(vehicleDefB));
+    Expect.IsTrue(owners.MatchingReachability(VehicleDefA, VehicleDefB));
+    Expect.IsTrue(owners.IsOwner(VehicleDefB));
   }
 
   private WorldGridOwners CreateGridOwners()
   {
-    return new WorldGridOwners([vehicleDefA, vehicleDefB]);
+    return new WorldGridOwners([VehicleDefA, VehicleDefB]);
   }
 
-  private static VehicleDef CreateVehicleDef(int defIndex,
+  private static TransientDef<VehicleDef> CreateVehicleDef(int defIndex,
     VehiclePermissions permissions = VehiclePermissions.Mobile)
   {
-    VehicleDef vehicleDef = VehicleGroup.CreateVehicleDef(new VehicleGroup.MockSettings
+    // TODO DefList - can be switched over
+    TransientDef<VehicleDef> vehicleDef = VehicleGroup.CreateVehicleDef(new VehicleGroup.MockSettings
     {
       permissions = permissions
     });
-    vehicleDef.DefIndex = defIndex;
-    vehicleDef.properties.customBiomeCosts.Clear();
-    vehicleDef.properties.customRiverCosts.Clear();
-    vehicleDef.properties.customHillinessCosts.Clear();
-    vehicleDef.properties.customRoadCosts.Clear();
+    vehicleDef.Def.DefIndex = defIndex;
+    vehicleDef.Def.properties.customBiomeCosts.Clear();
+    vehicleDef.Def.properties.customRiverCosts.Clear();
+    vehicleDef.Def.properties.customHillinessCosts.Clear();
+    vehicleDef.Def.properties.customRoadCosts.Clear();
     return vehicleDef;
   }
 

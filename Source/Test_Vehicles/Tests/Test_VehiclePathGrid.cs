@@ -17,8 +17,10 @@ internal sealed class Test_VehiclePathGrid
   private readonly Dictionary<IntVec3, ushort> costs = [];
   private Map map;
   private IntVec3 cell;
-  private VehicleDef vehicleDef;
+  private TransientDef<VehicleDef> transientDef;
   private VehiclePathGrid grid;
+
+  private VehicleDef VehicleDef => transientDef.Def;
 
   [SetUp]
   private void SetUp()
@@ -27,24 +29,23 @@ internal sealed class Test_VehiclePathGrid
     Assert.IsNotNull(map);
     cell = map.Center;
     costs.Clear();
-    vehicleDef = VehicleGroup.CreateVehicleDef(new VehicleGroup.MockSettings());
-    grid = new VehiclePathGrid(map.GetCachedMapComponent<VehiclePathingSystem>(), vehicleDef, new MockCalculator(costs));
+    transientDef = VehicleGroup.CreateVehicleDef(new VehicleGroup.MockSettings());
+    grid = new VehiclePathGrid(map.GetCachedMapComponent<VehiclePathingSystem>(), VehicleDef, new MockCalculator(costs));
   }
 
   [TearDown]
   private void TearDown()
   {
     grid?.Dispose();
-    vehicleDef?.Dispose();
+    transientDef.Dispose();
     grid = null;
-    vehicleDef = null;
   }
 
   [Test]
   [TestDescription("A new grid belongs to its vehicle definition and is enabled by a full recalculation.")]
   private void RecalculateAllPopulatesAndEnablesGrid()
   {
-    Expect.ReferencesAreEqual(vehicleDef, grid.CreatedFor);
+    Expect.ReferencesAreEqual(VehicleDef, grid.CreatedFor);
     Expect.IsFalse(grid.Enabled);
     Expect.AreEqual(map.cellIndices.NumGridCells, grid.CostGrid.Length);
     costs[cell] = HigherCost;
@@ -115,15 +116,15 @@ internal sealed class Test_VehiclePathGrid
   private void TerrainCostControlsPassability()
   {
     TerrainDef terrain = map.terrainGrid.TerrainAt(cell);
-    vehicleDef.properties.customTerrainCosts[terrain] = HigherCost;
+    VehicleDef.properties.customTerrainCosts[terrain] = HigherCost;
 
-    Expect.AreEqual(HigherCost, VehiclePathGrid.TerrainCostAt(vehicleDef, terrain));
-    Expect.IsTrue(VehiclePathGrid.PassableTerrainCost(vehicleDef, terrain, out int cost));
+    Expect.AreEqual(HigherCost, VehiclePathGrid.TerrainCostAt(VehicleDef, terrain));
+    Expect.IsTrue(VehiclePathGrid.PassableTerrainCost(VehicleDef, terrain, out int cost));
     Expect.AreEqual(HigherCost, cost);
 
-    vehicleDef.properties.customTerrainCosts[terrain] = VehiclePathGrid.ImpassableCost;
+    VehicleDef.properties.customTerrainCosts[terrain] = VehiclePathGrid.ImpassableCost;
 
-    Expect.IsFalse(VehiclePathGrid.PassableTerrainCost(vehicleDef, terrain, out cost));
+    Expect.IsFalse(VehiclePathGrid.PassableTerrainCost(VehicleDef, terrain, out cost));
     Expect.AreEqual(VehiclePathGrid.ImpassableCost, cost);
   }
 
@@ -132,9 +133,9 @@ internal sealed class Test_VehiclePathGrid
   private void ThingCostUsesVehicleOverride()
   {
     ThingDef thingDef = new() { pathCost = DefaultCost };
-    vehicleDef.properties.customThingCosts[thingDef] = HigherCost;
+    VehicleDef.properties.customThingCosts[thingDef] = HigherCost;
 
-    Expect.AreEqual(HigherCost, VehiclePathGrid.ThingCostOf(vehicleDef, thingDef));
+    Expect.AreEqual(HigherCost, VehiclePathGrid.ThingCostOf(VehicleDef, thingDef));
   }
 
   [Test]
@@ -142,10 +143,10 @@ internal sealed class Test_VehiclePathGrid
   private void CalculatePathCostForRespectsImpassableTerrain()
   {
     TerrainDef terrain = map.terrainGrid.TerrainAt(cell);
-    vehicleDef.properties.customTerrainCosts[terrain] = VehiclePathGrid.ImpassableCost;
+    VehicleDef.properties.customTerrainCosts[terrain] = VehiclePathGrid.ImpassableCost;
 
 #pragma warning disable CS0618
-    int cost = VehiclePathGrid.CalculatePathCostFor(vehicleDef, map, cell);
+    int cost = VehiclePathGrid.CalculatePathCostFor(VehicleDef, map, cell);
 #pragma warning restore CS0618
 
     Expect.AreEqual(VehiclePathGrid.ImpassableCost, cost);

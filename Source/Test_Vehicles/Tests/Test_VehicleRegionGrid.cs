@@ -128,9 +128,9 @@ internal sealed class Test_VehicleRegionGrid : RegionTestFixture
   private void GetValidRegionAtRebuildsBlockedAndReopenedChunk(
     [ParametersSource(typeof(Test_MapTest), nameof(Test_MapTest.VehicleSizes))] IntVec2 size)
   {
-    using VehicleDef def = VehicleGroup.CreateVehicleDef(new VehicleGroup.MockSettings { size = size });
-    using RegionTestContext context = new(Context.Map, def, initiallyPassable: true);
-    CellRect area = VehicleRegion.ChunkAt(context.Cell).ContractedBy(def.SizePadding);
+    using TransientDef<VehicleDef> def = VehicleGroup.CreateVehicleDef(new VehicleGroup.MockSettings { size = size });
+    using RegionTestContext context = new(Context.Map, def.Def, initiallyPassable: true);
+    CellRect area = VehicleRegion.ChunkAt(context.Cell).ContractedBy(def.Def.SizePadding);
     context.Updater.RebuildAllVehicleRegions();
     Assert.IsNotNull(context.Grid.GetValidRegionAt(area.CenterCell, rebuild: false));
 

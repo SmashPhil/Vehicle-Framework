@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using DevTools.Testing;
 using HarmonyLib;
 using JetBrains.Annotations;
 using RimWorld;
@@ -28,7 +29,7 @@ internal static class TestDefGenerator
     }
   }
 
-  public static VehicleDef CreateTransientVehicleDef(string defName,
+  public static TransientDef<VehicleDef> CreateTransientVehicleDef(string defName,
     [CanBeNull] MockSettings settings)
   {
     Assert.IsNotNull(FleshField);
@@ -57,7 +58,7 @@ internal static class TestDefGenerator
         paintable = false
       }
     };
-    VehicleDef def = new()
+    VehicleDef vehicleDef = new()
     {
       defName = defName,
       label = settings?.debugLabel ?? $"{defName}_LABEL",
@@ -101,21 +102,27 @@ internal static class TestDefGenerator
         ]
       }
     };
-    FleshField.SetValue(def.race, DefDatabase<FleshTypeDef>.GetNamed("MetalVehicle"));
-    def.buildDef = buildDef;
-    buildDef.thingToSpawn = def;
+    FleshField.SetValue(vehicleDef.race, DefDatabase<FleshTypeDef>.GetNamed("MetalVehicle"));
+    vehicleDef.buildDef = buildDef;
+    buildDef.thingToSpawn = vehicleDef;
 
     if (settings != null)
     {
-      ApplySettingOverrides(def, settings);
+      ApplySettingOverrides(vehicleDef, settings);
     }
 
-    Assert.IsTrue(VehicleMod.GenerateImpliedDefs(def, false));
-    def.PostLoad();
-    def.ResolveReferences();
-    def.PostDefDatabase();
-    DefIndexManager.Add(def);
-    return def;
+    TransientDef<VehicleDef> defs = new(vehicleDef);
+    defs.AddTransient(buildDef);
+    foreach (Def def in VehicleMod.GenerateAllImpliedDefs(vehicleDef, hotReload: false))
+    {
+      Assert.IsNotNull(def);
+      defs.AddTransient(def);
+    }
+    vehicleDef.PostLoad();
+    vehicleDef.ResolveReferences();
+    vehicleDef.PostDefDatabase();
+    DefIndexManager.Add(vehicleDef);
+    return defs;
   }
 
   private static void ApplySettingOverrides(VehicleDef def, MockSettings settings)
@@ -175,7 +182,6 @@ internal static class TestDefGenerator
         key = "Driver",
         slots = settings.drivers,
         slotsToOperate = settings.drivers,
-
         handlingTypes = HandlingType.Movement
       });
     }

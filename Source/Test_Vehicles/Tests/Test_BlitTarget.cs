@@ -12,15 +12,15 @@ internal sealed class Test_BlitTarget
   [Test]
   private void VehicleGraphic()
   {
-    VehicleDef vehicleDef = TestDefGenerator.CreateTransientVehicleDef("VehicleDef_BlitTarget",
+    using var vehicleDef = TestDefGenerator.CreateTransientVehicleDef("VehicleDef_BlitTarget",
       new VehicleGroup.MockSettings
       {
       });
-    BlitRequest request = BlitRequest.For(vehicleDef);
+    BlitRequest request = BlitRequest.For(vehicleDef.Def);
     Assert.AreEqual(request.blitTargets.Count, 1);
     Expect.IsNotNull(request.patternData);
-    Expect.AreEqual(request.rot, vehicleDef.drawProperties.displayRotation);
-    Expect.ReferencesAreEqual(request.blitTargets[0], vehicleDef);
+    Expect.AreEqual(request.rot, vehicleDef.Def.drawProperties.displayRotation);
+    Expect.ReferencesAreEqual(request.blitTargets[0], vehicleDef.Def);
   }
 
   [Test]
