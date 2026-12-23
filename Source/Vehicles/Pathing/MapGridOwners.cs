@@ -36,7 +36,7 @@ public class MapGridOwners : GridOwnerList<MapGridOwners.PathConfig>
 
     private readonly HashSet<ThingDef> impassableThingDefs;
     private readonly HashSet<TerrainDef> impassableTerrain;
-    private readonly int size;
+    private readonly IntVec2 size;
 
     private readonly DefaultImpassable defaultMapImpassable;
 
@@ -45,7 +45,7 @@ public class MapGridOwners : GridOwnerList<MapGridOwners.PathConfig>
       const DefaultImpassable BitMaskMap = DefaultImpassable.Terrain | DefaultImpassable.Things;
 
       this.vehicleDef = vehicleDef;
-      size = Mathf.Min(vehicleDef.Size.x, vehicleDef.Size.z);
+      size = vehicleDef.Size;
 
       defaultMapImpassable = vehicleDef.properties.defaultImpassable & BitMaskMap;
       impassableThingDefs = vehicleDef.properties.customThingCosts
